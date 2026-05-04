@@ -130,7 +130,7 @@ textarea {
 .marketing-hero h1 {
   font-size: clamp(54px, 9vw, 112px);
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: 0;
   line-height: 0.94;
   margin: 0;
   max-width: 980px;
@@ -164,7 +164,7 @@ textarea {
 .button-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
 }
 
 .button,
@@ -174,10 +174,11 @@ textarea {
   border-radius: 9999px;
   cursor: pointer;
   display: inline-flex;
+  font-size: 14px;
   font-weight: 700;
   justify-content: center;
-  min-height: 56px;
-  padding: 16px 28px;
+  min-height: 40px;
+  padding: 10px 18px;
 }
 
 .button {
@@ -266,7 +267,7 @@ textarea {
   background: var(--product-bg);
   color: var(--product-text);
   display: grid;
-  grid-template-columns: 420px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -276,46 +277,46 @@ textarea {
   color: var(--product-sidebar-text);
   display: flex;
   flex-direction: column;
-  gap: 38px;
+  gap: 24px;
   min-height: 100vh;
-  padding: 40px 32px;
+  padding: 24px 18px;
 }
 
 .brand {
   align-items: center;
   display: flex;
-  gap: 18px;
+  gap: 12px;
 }
 
 .brand-mark {
   align-items: center;
   background: var(--product-primary);
-  border-radius: 16px;
+  border-radius: 8px;
   display: inline-flex;
   flex: 0 0 auto;
-  font-size: 24px;
+  font-size: 18px;
   font-weight: 800;
-  height: 58px;
+  height: 42px;
   justify-content: center;
-  width: 58px;
+  width: 42px;
 }
 
 .brand strong {
   display: block;
-  font-size: 28px;
+  font-size: 20px;
   line-height: 1.05;
 }
 
 .brand span:not(.brand-mark) {
   color: var(--product-sidebar-muted);
   display: block;
-  font-size: 15px;
-  margin-top: 6px;
+  font-size: 12px;
+  margin-top: 4px;
 }
 
 .nav-section {
   display: grid;
-  gap: 12px;
+  gap: 6px;
 }
 
 .nav-label {
@@ -324,21 +325,21 @@ textarea {
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  padding: 0 22px;
+  padding: 0 12px;
   text-transform: uppercase;
 }
 
 .nav-item {
   align-items: center;
-  border-radius: 18px;
+  border-radius: 8px;
   color: var(--product-sidebar-muted);
   display: flex;
-  font-size: 27px;
+  font-size: 18px;
   font-weight: 700;
-  gap: 18px;
-  letter-spacing: -0.01em;
-  min-height: 72px;
-  padding: 18px 24px;
+  gap: 12px;
+  letter-spacing: 0;
+  min-height: 46px;
+  padding: 10px 12px;
 }
 
 .nav-item-active {
@@ -349,34 +350,35 @@ textarea {
 .sidebar-user {
   align-items: center;
   border: 1px solid var(--product-sidebar-line);
-  border-radius: 22px;
+  border-radius: 8px;
   display: flex;
-  gap: 16px;
+  gap: 10px;
   margin-top: auto;
-  padding: 18px;
+  padding: 12px;
 }
 
 .avatar {
   align-items: center;
   background: var(--product-primary-soft);
   border: 1px solid var(--product-primary);
-  border-radius: 16px;
+  border-radius: 8px;
   color: var(--product-primary-text);
   display: inline-flex;
-  font-size: 22px;
+  font-size: 16px;
   font-weight: 800;
-  height: 54px;
+  height: 38px;
   justify-content: center;
-  width: 54px;
+  width: 38px;
 }
 
 .sidebar-user strong {
   display: block;
-  font-size: 18px;
+  font-size: 14px;
 }
 
 .sidebar-user p {
   color: var(--product-sidebar-muted);
+  font-size: 12px;
   margin: 4px 0 0;
 }
 
@@ -388,29 +390,30 @@ textarea {
   color: var(--product-sidebar-text);
   cursor: pointer;
   display: flex;
+  font-size: 13px;
   font-weight: 700;
-  gap: 10px;
+  gap: 8px;
   justify-content: center;
-  min-height: 50px;
-  padding: 12px 18px;
+  min-height: 38px;
+  padding: 8px 12px;
 }
 
 .main-area {
   min-width: 0;
-  padding: 44px;
+  padding: 24px;
 }
 
 .page-header {
   align-items: flex-start;
   display: flex;
-  gap: 20px;
+  gap: 16px;
   justify-content: space-between;
-  margin-bottom: 34px;
+  margin-bottom: 20px;
 }
 
 .page-header h1 {
-  font-size: 40px;
-  letter-spacing: -0.02em;
+  font-size: 28px;
+  letter-spacing: 0;
   line-height: 1.05;
   margin: 0;
 }
@@ -418,16 +421,16 @@ textarea {
 .page-kicker {
   color: var(--product-muted);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  margin: 0 0 12px;
+  margin: 0 0 8px;
   text-transform: uppercase;
 }
 
 .kpi-grid {
   display: grid;
-  gap: 22px;
+  gap: 14px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
@@ -435,25 +438,25 @@ textarea {
 .kpi-card {
   background: var(--product-surface);
   border: 1px solid var(--product-line);
-  border-radius: 24px;
+  border-radius: 8px;
 }
 
 .kpi-card {
-  min-height: 258px;
+  min-height: 164px;
   overflow: hidden;
-  padding: 36px;
+  padding: 20px;
   position: relative;
 }
 
 .kpi-card::after {
   border-radius: 9999px;
   content: "";
-  height: 104px;
+  height: 72px;
   opacity: 0.16;
   position: absolute;
-  right: -24px;
-  top: -24px;
-  width: 104px;
+  right: -20px;
+  top: -20px;
+  width: 72px;
 }
 
 .kpi-card-violet::after {
@@ -474,12 +477,12 @@ textarea {
 
 .kpi-icon {
   align-items: center;
-  border-radius: 16px;
+  border-radius: 8px;
   display: inline-flex;
-  height: 54px;
+  height: 38px;
   justify-content: center;
-  margin-bottom: 28px;
-  width: 54px;
+  margin-bottom: 16px;
+  width: 38px;
 }
 
 .kpi-card-violet .kpi-icon {
@@ -505,45 +508,45 @@ textarea {
 .kpi-label {
   color: var(--product-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .kpi-value {
-  font-size: clamp(34px, 3.4vw, 52px);
+  font-size: clamp(24px, 2.2vw, 34px);
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: 0;
   line-height: 1;
-  margin: 16px 0 12px;
+  margin: 10px 0 8px;
   overflow-wrap: anywhere;
 }
 
 .content-grid {
   display: grid;
-  gap: 22px;
+  gap: 14px;
   grid-template-columns: 1.4fr 1fr;
-  margin-top: 22px;
+  margin-top: 14px;
 }
 
 .card {
-  padding: 32px;
+  padding: 20px;
 }
 
 .card h2 {
-  font-size: 30px;
-  letter-spacing: -0.01em;
+  font-size: 20px;
+  letter-spacing: 0;
   line-height: 1.05;
-  margin: 0 0 24px;
+  margin: 0 0 16px;
 }
 
 .section-heading {
   align-items: center;
   display: flex;
-  gap: 16px;
+  gap: 12px;
   justify-content: space-between;
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
 
 .section-heading h2 {
@@ -551,34 +554,34 @@ textarea {
 }
 
 .compact-button {
-  min-height: 42px;
-  padding: 11px 18px;
+  min-height: 34px;
+  padding: 8px 12px;
 }
 
 .list {
   display: grid;
-  gap: 12px;
+  gap: 8px;
 }
 
 .row {
   align-items: center;
   border: 1px solid var(--product-line);
-  border-radius: 18px;
+  border-radius: 8px;
   display: flex;
-  gap: 16px;
+  gap: 12px;
   justify-content: space-between;
-  padding: 18px;
+  padding: 12px;
 }
 
 .row strong {
-  font-size: 20px;
+  font-size: 15px;
 }
 
 .status {
-  border-radius: 12px;
-  font-size: 13px;
+  border-radius: 8px;
+  font-size: 12px;
   font-weight: 700;
-  padding: 10px 14px;
+  padding: 6px 9px;
   white-space: nowrap;
 }
 
@@ -597,29 +600,95 @@ textarea {
   color: var(--product-danger);
 }
 
+.status-info {
+  background: var(--product-info-bg);
+  color: var(--product-info);
+}
+
+.health-card {
+  border-color: var(--product-primary);
+  margin-top: 14px;
+  box-shadow: 0 10px 26px rgba(115, 87, 246, 0.1);
+}
+
+.health-card-header {
+  align-items: flex-start;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.health-card-header h2 {
+  margin: 0 0 8px;
+}
+
+.health-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.health-metric {
+  background: var(--product-surface-2);
+  border: 1px solid var(--product-line);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.health-metric span {
+  color: var(--product-muted);
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.health-metric strong {
+  display: block;
+  font-size: 18px;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.next-action {
+  background: var(--product-primary-soft);
+  border: 1px solid var(--product-primary);
+  border-radius: 8px;
+  color: var(--product-primary-text);
+  font-size: 14px;
+  font-weight: 700;
+  margin: 12px 0 0;
+  padding: 12px;
+}
+
 .placeholder-panel {
   background: var(--product-surface-2);
   border: 1px solid var(--product-line);
-  border-radius: 22px;
-  padding: 28px;
+  border-radius: 8px;
+  padding: 18px;
 }
 
 .finance-stack {
   display: grid;
-  gap: 14px;
+  gap: 10px;
+}
+
+.costing-sublist {
+  margin-top: 10px;
 }
 
 .finance-tile {
-  border-radius: 18px;
-  padding: 20px;
+  border-radius: 8px;
+  padding: 14px;
 }
 
 .finance-tile strong {
   display: block;
-  font-size: 34px;
-  letter-spacing: -0.02em;
+  font-size: 24px;
+  letter-spacing: 0;
   line-height: 1;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .finance-tile p {
@@ -646,18 +715,146 @@ textarea {
 
 .form-grid {
   display: grid;
-  gap: 16px;
+  gap: 12px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.form-stack {
+  display: grid;
+  gap: 12px;
+}
+
+.measurement-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.measurement-profile-card {
+  margin-top: 14px;
+}
+
+.measurement-profile-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.measurement-profile-field .input:disabled,
+.measurement-profile-card .textarea:disabled {
+  background: var(--product-surface-2);
+  color: var(--product-muted);
+  cursor: default;
+  opacity: 1;
+}
+
+.measurement-profile-actions {
+  align-items: center;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.modal-backdrop {
+  align-items: center;
+  background: rgba(17, 17, 18, 0.48);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 24px;
+  position: fixed;
+  z-index: 50;
+}
+
+.modal-panel {
+  background: var(--product-surface);
+  border: 1px solid var(--product-line);
+  border-radius: 8px;
+  box-shadow: 0 24px 70px rgba(17, 17, 18, 0.22);
+  max-height: min(760px, calc(100vh - 48px));
+  max-width: 860px;
+  overflow: auto;
+  padding: 20px;
+  width: 100%;
+}
+
+.history-list {
+  display: grid;
+  gap: 12px;
+}
+
+.history-item {
+  border: 1px solid var(--product-line);
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.measurement-history-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.history-measurement {
+  background: var(--product-surface-2);
+  border: 1px solid var(--product-line);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.history-measurement span {
+  color: var(--product-muted);
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.history-measurement strong {
+  display: block;
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .form-grid .field-full {
   grid-column: 1 / -1;
 }
 
+.content-grid + .card {
+  margin-top: 14px;
+}
+
+.inline-form {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.compact-select {
+  min-height: 34px;
+  padding: 7px 10px;
+  width: auto;
+}
+
+.task-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.task-row {
+  align-items: center;
+  border: 1px solid var(--product-line);
+  border-radius: 8px;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 12px;
+}
+
 .table-shell {
   background: var(--product-surface);
   border: 1px solid var(--product-line);
-  border-radius: 24px;
+  border-radius: 8px;
   overflow: hidden;
 }
 
@@ -669,7 +866,7 @@ textarea {
 .data-table th,
 .data-table td {
   border-bottom: 1px solid var(--product-line);
-  padding: 20px;
+  padding: 12px;
   text-align: left;
   vertical-align: top;
 }
@@ -677,7 +874,7 @@ textarea {
 .data-table th {
   color: var(--product-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -687,7 +884,7 @@ textarea {
 }
 
 .empty-state {
-  padding: 32px;
+  padding: 20px;
 }
 
 @media (max-width: 980px) {
@@ -703,7 +900,17 @@ textarea {
 
   .kpi-grid,
   .content-grid,
-  .form-grid {
+  .form-grid,
+  .health-grid,
+  .measurement-grid,
+  .measurement-history-grid,
+  .measurement-profile-grid,
+  .task-grid {
     grid-template-columns: 1fr;
+  }
+
+  .task-row {
+    align-items: stretch;
+    flex-direction: column;
   }
 }

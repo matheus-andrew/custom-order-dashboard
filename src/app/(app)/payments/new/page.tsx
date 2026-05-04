@@ -3,6 +3,7 @@ import {
   paymentTypes,
   type PaymentType,
 } from "@/domain/transaction-types";
+import { MoneyInput } from "@/components/money-input";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { createClient } from "@/lib/supabase/server";
 import { createPaymentAction } from "../actions";
@@ -91,13 +92,10 @@ export default async function NewPaymentPage({
 
         <div className="field">
           <label htmlFor="amount">Nominal</label>
-          <input
-            className="input"
+          <MoneyInput
             id="amount"
-            min={0}
             name="amount"
             required
-            type="number"
           />
         </div>
 

@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { defaultProjectTasks } from "@/domain/atelier-workflow";
 import { projectStatuses } from "@/domain/project-status";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { createClient } from "@/lib/supabase/server";
@@ -32,20 +33,39 @@ export async function createProjectAction(formData: FormData) {
   });
   const supabase = await createClient();
 
-  const { error } = await supabase.from("projects").insert({
-    business_id: business.id,
-    client_id: payload.clientId,
-    deadline_date: payload.deadlineDate || null,
-    estimated_cost_amount: payload.estimatedCostAmount,
-    name: payload.name,
-    notes: payload.notes || null,
-    project_type: payload.projectType || null,
-    quoted_amount: payload.quotedAmount,
-    status: payload.status,
-  });
+  const { data: createdProject, error } = await supabase
+    .from("projects")
+    .insert({
+      business_id: business.id,
+      client_id: payload.clientId,
+      deadline_date: payload.deadlineDate || null,
+      estimated_cost_amount: payload.estimatedCostAmount,
+      name: payload.name,
+      notes: payload.notes || null,
+      project_type: payload.projectType || null,
+      quoted_amount: payload.quotedAmount,
+      status: payload.status,
+    })
+    .select("id")
+    .single<{ id: string }>();
 
   if (error) {
     redirect(`/projects/new?error=${encodeURIComponent(error.message)}`);
+  }
+
+  if (createdProject) {
+    const { error: tasksError } = await supabase.from("project_tasks").insert(
+      defaultProjectTasks.map((title, index) => ({
+        business_id: business.id,
+        project_id: createdProject.id,
+        sort_order: index + 1,
+        title,
+      })),
+    );
+
+    if (tasksError) {
+      redirect(`/projects/new?error=${encodeURIComponent(tasksError.message)}`);
+    }
   }
 
   redirect("/projects");

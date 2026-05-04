@@ -1,7 +1,11 @@
 import { calculateProjectSummary } from "@/domain/project-finance";
 import {
+  getProjectHealth,
+  projectHealthLabels,
+  projectHealthTones,
+} from "@/domain/project-health";
+import {
   isActiveProjectStatus,
-  projectStatusLabels,
   type ProjectStatus,
 } from "@/domain/project-status";
 import { requireCurrentBusiness, requireOwner } from "@/lib/business-context";
@@ -36,6 +40,17 @@ type ExpenseRow = {
   amount: number;
   project_id: string;
   spent_at: string;
+};
+
+type ProjectCostingRow = {
+  id: string;
+  project_id: string;
+};
+
+type SavedMaterialLineRow = {
+  costing_id: string;
+  line_cost: number;
+  saved_at: string | null;
 };
 
 function isSameMonth(dateValue: string, now = new Date()) {
@@ -81,10 +96,53 @@ export default async function DashboardPage() {
   const projectRows = projects ?? [];
   const paymentRows = payments ?? [];
   const expenseRows = expenses ?? [];
+  const { data: projectCostings, error: projectCostingsError } = await supabase
+    .from("project_costings")
+    .select("id, project_id")
+    .eq("business_id", business.id)
+    .is("archived_at", null)
+    .returns<ProjectCostingRow[]>();
 
-  const summaries = projectRows.map((project) => ({
-    project,
-    summary: calculateProjectSummary(
+  if (projectCostingsError) {
+    throw new Error(projectCostingsError.message);
+  }
+
+  const costingProjectById = new Map(
+    (projectCostings ?? []).map((costing) => [costing.id, costing.project_id]),
+  );
+  const costingIds = [...costingProjectById.keys()];
+  const { data: savedMaterialLines, error: savedMaterialLinesError } =
+    costingIds.length > 0
+      ? await supabase
+          .from("project_costing_material_lines")
+          .select("costing_id, line_cost, saved_at")
+          .eq("business_id", business.id)
+          .eq("status", "saved")
+          .in("costing_id", costingIds)
+          .returns<SavedMaterialLineRow[]>()
+      : { data: [] as SavedMaterialLineRow[], error: null };
+
+  if (savedMaterialLinesError) {
+    throw new Error(savedMaterialLinesError.message);
+  }
+
+  const savedMaterialExpenseRows = (savedMaterialLines ?? []).flatMap((line) => {
+    const projectId = costingProjectById.get(line.costing_id);
+
+    return projectId
+      ? [
+          {
+            amount: Number(line.line_cost),
+            project_id: projectId,
+            spent_at: line.saved_at ?? new Date().toISOString(),
+          },
+        ]
+      : [];
+  });
+  const projectExpenseRows = [...expenseRows, ...savedMaterialExpenseRows];
+
+  const summaries = projectRows.map((project) => {
+    const summary = calculateProjectSummary(
       {
         estimatedCostAmount: Number(project.estimated_cost_amount),
         quotedAmount: Number(project.quoted_amount),
@@ -95,11 +153,19 @@ export default async function DashboardPage() {
           amount: Number(payment.amount),
           paymentType: payment.payment_type,
         })),
-      expenseRows
+      projectExpenseRows
         .filter((expense) => expense.project_id === project.id)
         .map((expense) => ({ amount: Number(expense.amount) })),
-    ),
-  }));
+    );
+    const health = getProjectHealth({
+      deadlineDate: project.deadline_date,
+      quotedAmount: Number(project.quoted_amount),
+      status: project.status,
+      summary,
+    });
+
+    return { health, project, summary };
+  });
 
   const activeSummaries = summaries.filter(({ project }) =>
     isActiveProjectStatus(project.status),
@@ -112,7 +178,7 @@ export default async function DashboardPage() {
       return payment.payment_type === "refund" ? total - amount : total + amount;
     }, 0);
 
-  const expensesThisMonth = expenseRows
+  const expensesThisMonth = projectExpenseRows
     .filter((expense) => isSameMonth(expense.spent_at))
     .reduce((total, expense) => total + Number(expense.amount), 0);
 
@@ -159,6 +225,15 @@ export default async function DashboardPage() {
   const dueSoon = activeSummaries
     .filter(({ project }) => project.deadline_date)
     .slice(0, 5);
+  const overdueProjectCount = summaries.filter(
+    ({ health }) => health === "overdue",
+  ).length;
+  const needsCollectionProjectCount = summaries.filter(
+    ({ health }) => health === "needs_collection",
+  ).length;
+  const overspentProjectCount = summaries.filter(
+    ({ health }) => health === "overspent",
+  ).length;
 
   return (
     <>
@@ -193,12 +268,12 @@ export default async function DashboardPage() {
           <h2>Deadline terdekat</h2>
           {dueSoon.length > 0 ? (
             <div className="list">
-              {dueSoon.map(({ project, summary }) => (
+              {dueSoon.map(({ health, project }) => (
                 <div className="row" key={project.id}>
                   <div>
                     <strong>{project.name}</strong>
                     <p className="muted">
-                      {project.clients?.name ?? "Tanpa nama klien"} ·{" "}
+                      {project.clients?.name ?? "Tanpa nama klien"} -{" "}
                       {project.deadline_date
                         ? new Date(project.deadline_date).toLocaleDateString(
                             "id-ID",
@@ -207,13 +282,9 @@ export default async function DashboardPage() {
                     </p>
                   </div>
                   <span
-                    className={`status ${
-                      summary.balanceDue > 0
-                        ? "status-danger"
-                        : "status-success"
-                    }`}
+                    className={`status status-${projectHealthTones[health]}`}
                   >
-                    {projectStatusLabels[project.status]}
+                    {projectHealthLabels[health]}
                   </span>
                 </div>
               ))}
@@ -230,6 +301,18 @@ export default async function DashboardPage() {
               <p>Proyek aktif</p>
               <strong>{activeSummaries.length}</strong>
             </div>
+            <div className="finance-tile finance-tile-red">
+              <p>Lewat deadline</p>
+              <strong>{overdueProjectCount}</strong>
+            </div>
+            <div className="finance-tile finance-tile-red">
+              <p>Biaya melewati harga</p>
+              <strong>{overspentProjectCount}</strong>
+            </div>
+            <div className="finance-tile finance-tile-blue">
+              <p>Perlu ditagih</p>
+              <strong>{needsCollectionProjectCount}</strong>
+            </div>
             <div className="finance-tile finance-tile-green">
               <p>Cash position aktif</p>
               <strong>
@@ -242,7 +325,7 @@ export default async function DashboardPage() {
               </strong>
             </div>
             <div className="finance-tile finance-tile-red">
-              <p>Perlu ditagih</p>
+              <p>Nominal perlu ditagih</p>
               <strong>
                 {formatRupiah(
                   activeSummaries.reduce(

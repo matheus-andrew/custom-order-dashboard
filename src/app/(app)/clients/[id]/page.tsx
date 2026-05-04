@@ -1,6 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { MeasurementProfileEditor } from "@/components/measurement-profile-editor";
 import { calculateProjectSummary } from "@/domain/project-finance";
+import {
+  getProjectHealth,
+  projectHealthLabels,
+  projectHealthTones,
+} from "@/domain/project-health";
 import {
   isActiveProjectStatus,
   projectStatusLabels,
@@ -46,6 +52,17 @@ type ExpenseRow = {
   project_id: string;
 };
 
+type MeasurementSetRow = {
+  created_at: string;
+  id: string;
+  measured_at: string;
+  measurements: Record<string, string>;
+  notes: string | null;
+  project_id: string | null;
+  projects: { name: string } | null;
+  title: string;
+};
+
 function statusTone(status: ProjectStatus) {
   if (status === "completed" || status === "delivered" || status === "ready") {
     return "status-success";
@@ -70,6 +87,7 @@ export default async function ClientDetailPage({
     { data: projects, error: projectsError },
     { data: payments, error: paymentsError },
     { data: expenses, error: expensesError },
+    { data: measurements, error: measurementsError },
   ] = await Promise.all([
     supabase
       .from("clients")
@@ -96,9 +114,23 @@ export default async function ClientDetailPage({
       .select("project_id, amount")
       .eq("business_id", business.id)
       .returns<ExpenseRow[]>(),
+    supabase
+      .from("measurement_sets")
+      .select(
+        "id, title, measured_at, measurements, notes, project_id, created_at, projects(name)",
+      )
+      .eq("business_id", business.id)
+      .eq("client_id", id)
+      .order("created_at", { ascending: false })
+      .returns<MeasurementSetRow[]>(),
   ]);
 
-  const firstError = clientError ?? projectsError ?? paymentsError ?? expensesError;
+  const firstError =
+    clientError ??
+    projectsError ??
+    paymentsError ??
+    expensesError ??
+    measurementsError;
   if (firstError) {
     throw new Error(firstError.message);
   }
@@ -110,10 +142,10 @@ export default async function ClientDetailPage({
   const projectRows = projects ?? [];
   const paymentRows = payments ?? [];
   const expenseRows = expenses ?? [];
+  const measurementRows = measurements ?? [];
 
-  const projectSummaries = projectRows.map((project) => ({
-    project,
-    summary: calculateProjectSummary(
+  const projectSummaries = projectRows.map((project) => {
+    const summary = calculateProjectSummary(
       {
         estimatedCostAmount: Number(project.estimated_cost_amount),
         quotedAmount: Number(project.quoted_amount),
@@ -127,8 +159,16 @@ export default async function ClientDetailPage({
       expenseRows
         .filter((expense) => expense.project_id === project.id)
         .map((expense) => ({ amount: Number(expense.amount) })),
-    ),
-  }));
+    );
+    const health = getProjectHealth({
+      deadlineDate: project.deadline_date,
+      quotedAmount: Number(project.quoted_amount),
+      status: project.status,
+      summary,
+    });
+
+    return { health, project, summary };
+  });
 
   const totalOrderValue = projectRows.reduce(
     (total, project) => total + Number(project.quoted_amount),
@@ -177,6 +217,9 @@ export default async function ClientDetailPage({
           <h1>{client.name}</h1>
         </div>
         <div className="button-row">
+          <Link className="button" href={`/clients/${client.id}/edit`}>
+            Edit Klien
+          </Link>
           <Link className="button" href="/projects/new">
             Proyek Baru
           </Link>
@@ -197,6 +240,20 @@ export default async function ClientDetailPage({
           </article>
         ))}
       </section>
+
+      <MeasurementProfileEditor
+        clientId={client.id}
+        clientName={client.name}
+        history={measurementRows.map((measurement) => ({
+          createdAt: measurement.created_at,
+          id: measurement.id,
+          measuredAt: measurement.measured_at,
+          measurements: measurement.measurements,
+          notes: measurement.notes,
+          projectName: measurement.projects?.name ?? null,
+          title: measurement.title,
+        }))}
+      />
 
       <section className="content-grid">
         <article className="card">
@@ -239,21 +296,28 @@ export default async function ClientDetailPage({
         <h2>Riwayat proyek</h2>
         {projectSummaries.length > 0 ? (
           <div className="list">
-            {projectSummaries.map(({ project, summary }) => (
+            {projectSummaries.map(({ health, project, summary }) => (
               <Link className="row" href={`/projects/${project.id}`} key={project.id}>
                 <div>
                   <strong>{project.name}</strong>
                   <p className="muted">
-                    {project.project_type || "Custom order"} ·{" "}
+                    {project.project_type || "Custom order"} -{" "}
                     {project.deadline_date
                       ? new Date(project.deadline_date).toLocaleDateString("id-ID")
                       : "Deadline belum diisi"}
                   </p>
                 </div>
                 <div>
-                  <span className={`status ${statusTone(project.status)}`}>
-                    {projectStatusLabels[project.status]}
-                  </span>
+                  <div className="button-row">
+                    <span className={`status ${statusTone(project.status)}`}>
+                      {projectStatusLabels[project.status]}
+                    </span>
+                    <span
+                      className={`status status-${projectHealthTones[health]}`}
+                    >
+                      {projectHealthLabels[health]}
+                    </span>
+                  </div>
                   <p className="muted">
                     Sisa {formatRupiah(Math.max(summary.balanceDue, 0))}
                   </p>

@@ -7,19 +7,27 @@ import {
   BriefcaseBusiness,
   CircleDollarSign,
   LayoutDashboard,
+  PackageOpen,
   ReceiptText,
   Settings,
   Users,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
+import type { MemberRole } from "@/lib/business-context";
 
-const menuNavigation = [
+const ownerMenuNavigation = [
   { href: "/dashboard", icon: LayoutDashboard, label: "Dasbor" },
   { href: "/clients", icon: Users, label: "Klien" },
   { href: "/projects", icon: BriefcaseBusiness, label: "Proyek" },
 ];
 
+const staffMenuNavigation = [
+  { href: "/clients", icon: Users, label: "Klien" },
+  { href: "/projects", icon: BriefcaseBusiness, label: "Proyek" },
+];
+
 const managementNavigation = [
+  { href: "/materials", icon: PackageOpen, label: "Bahan" },
   { href: "/payments", icon: CircleDollarSign, label: "Pembayaran" },
   { href: "/expenses", icon: ReceiptText, label: "Pengeluaran" },
 ];
@@ -49,7 +57,21 @@ function NavigationItem({
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  businessName,
+  children,
+  role,
+}: {
+  businessName: string;
+  children: React.ReactNode;
+  role: MemberRole;
+}) {
+  const menuNavigation =
+    role === "owner" ? ownerMenuNavigation : staffMenuNavigation;
+  const roleLabel = role === "owner" ? "Owner" : "Staff";
+  const roleDescription =
+    role === "owner" ? "Profit dashboard aktif" : "Workflow operasional";
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -57,7 +79,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="brand-mark">PL</span>
           <div>
             <strong>Project Ledger</strong>
-            <span>Fashion atelier workspace</span>
+            <span>{businessName}</span>
           </div>
         </div>
 
@@ -75,18 +97,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
 
-        <nav className="nav-section" aria-label="Laporan dan sistem">
-          <span className="nav-label">SISTEM</span>
-          {ownerNavigation.map((item) => (
-            <NavigationItem key={item.href} {...item} />
-          ))}
-        </nav>
+        {role === "owner" ? (
+          <nav className="nav-section" aria-label="Laporan dan sistem">
+            <span className="nav-label">SISTEM</span>
+            {ownerNavigation.map((item) => (
+              <NavigationItem key={item.href} {...item} />
+            ))}
+          </nav>
+        ) : null}
 
         <div className="sidebar-user">
-          <span className="avatar">O</span>
+          <span className="avatar">{roleLabel.charAt(0)}</span>
           <div>
-            <strong>Owner</strong>
-            <p>Profit dashboard aktif</p>
+            <strong>{roleLabel}</strong>
+            <p>{roleDescription}</p>
           </div>
         </div>
 

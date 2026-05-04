@@ -4,6 +4,7 @@ import {
   expenseCategoryLabels,
   type ExpenseCategory,
 } from "@/domain/transaction-types";
+import { MoneyInput } from "@/components/money-input";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { createClient } from "@/lib/supabase/server";
 import { updateExpenseAction } from "../../actions";
@@ -114,14 +115,11 @@ export default async function EditExpensePage({
 
         <div className="field">
           <label htmlFor="amount">Nominal</label>
-          <input
-            className="input"
+          <MoneyInput
             defaultValue={expense.amount}
             id="amount"
-            min={0}
             name="amount"
             required
-            type="number"
           />
         </div>
 

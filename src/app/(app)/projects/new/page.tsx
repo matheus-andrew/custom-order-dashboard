@@ -3,6 +3,7 @@ import {
   projectStatuses,
   type ProjectStatus,
 } from "@/domain/project-status";
+import { MoneyInput } from "@/components/money-input";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { createClient } from "@/lib/supabase/server";
 import { createProjectAction } from "../actions";
@@ -99,25 +100,19 @@ export default async function NewProjectPage({
 
         <div className="field">
           <label htmlFor="quotedAmount">Harga deal</label>
-          <input
-            className="input"
+          <MoneyInput
             id="quotedAmount"
-            min={0}
             name="quotedAmount"
             required
-            type="number"
           />
         </div>
 
         <div className="field">
           <label htmlFor="estimatedCostAmount">Estimasi biaya</label>
-          <input
-            className="input"
+          <MoneyInput
             id="estimatedCostAmount"
-            min={0}
             name="estimatedCostAmount"
             required
-            type="number"
           />
         </div>
 

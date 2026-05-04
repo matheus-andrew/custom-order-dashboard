@@ -1,25 +1,45 @@
 "use client";
 
 import { Moon, Sun } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 type Theme = "light" | "dark";
 
 const storageKey = "project-ledger-theme";
+const themeChangeEvent = "project-ledger-theme-change";
 
 function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme;
 }
 
-export function ThemeToggle() {
-  const [theme, setTheme] = useState<Theme>(() => {
-    if (typeof window === "undefined") {
-      return "light";
-    }
+function getStoredTheme(): Theme {
+  if (typeof window === "undefined") {
+    return "light";
+  }
 
-    const storedTheme = window.localStorage.getItem(storageKey);
-    return storedTheme === "dark" ? "dark" : "light";
-  });
+  return window.localStorage.getItem(storageKey) === "dark" ? "dark" : "light";
+}
+
+function getServerTheme(): Theme {
+  return "light";
+}
+
+function subscribeToThemeUpdates(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(themeChangeEvent, callback);
+
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(themeChangeEvent, callback);
+  };
+}
+
+export function ThemeToggle() {
+  const theme = useSyncExternalStore(
+    subscribeToThemeUpdates,
+    getStoredTheme,
+    getServerTheme,
+  );
 
   useEffect(() => {
     applyTheme(theme);
@@ -27,9 +47,8 @@ export function ThemeToggle() {
 
   function toggleTheme() {
     const nextTheme = theme === "dark" ? "light" : "dark";
-    setTheme(nextTheme);
     window.localStorage.setItem(storageKey, nextTheme);
-    applyTheme(nextTheme);
+    window.dispatchEvent(new Event(themeChangeEvent));
   }
 
   return (

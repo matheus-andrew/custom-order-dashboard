@@ -1,9 +1,58 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import {
+  addCostingCostLineAction,
+  addCostingMaterialLineAction,
+  deleteProjectCostLineAction,
+  deleteProjectMaterialLineAction,
+  saveProjectCostLineAction,
+  saveProjectMaterialLineAction,
+  updateProjectCostingAction,
+} from "@/app/(app)/costing/actions";
+import {
+  createDefaultProjectTasksAction,
+  createTimelineEntryAction,
+  updateProjectTaskStatusAction,
+  updateTimelineEntryStatusAction,
+} from "@/app/(app)/atelier/actions";
+import { MoneyInput } from "@/components/money-input";
+import {
+  calculateChecklistProgress,
+  projectTaskStatusLabels,
+  projectTaskStatuses,
+  timelineEntryStatusLabels,
+  timelineEntryStatuses,
+  timelineEntryTypeLabels,
+  timelineEntryTypes,
+  type ProjectTaskStatus,
+  type TimelineEntryStatus,
+  type TimelineEntryType,
+} from "@/domain/atelier-workflow";
+import {
+  defaultMeasurementFields,
+} from "@/domain/measurements";
+import { formatMaterialSku } from "@/domain/material-sku";
+import {
+  calculateMultiplierPrice,
+  calculateProjectHpp,
+  calculateTargetMarginPrice,
+  costingLineStatusLabels,
+  defaultCostLineLabels,
+  materialUnitLabels,
+  type CostingLineStatus,
+  type MaterialUnit,
+} from "@/domain/project-costing";
 import { calculateProjectSummary } from "@/domain/project-finance";
+import {
+  getProjectHealth,
+  projectHealthLabels,
+  projectHealthNextActions,
+  projectHealthTones,
+} from "@/domain/project-health";
 import { projectStatusLabels, type ProjectStatus } from "@/domain/project-status";
 import {
   expenseCategoryLabels,
+  expenseCategories,
   type ExpenseCategory,
   paymentTypeLabels,
   type PaymentType,
@@ -20,6 +69,7 @@ type ProjectDetailPageProps = {
 
 type ProjectDetail = {
   clients: {
+    id: string;
     email: string | null;
     name: string;
     phone: string | null;
@@ -52,6 +102,93 @@ type ExpenseRow = {
   spent_at: string;
 };
 
+type MeasurementSetRow = {
+  created_at: string;
+  id: string;
+  measured_at: string;
+  measurements: Record<string, string>;
+  notes: string | null;
+  title: string;
+};
+
+type TimelineEntryRow = {
+  completed_at: string | null;
+  entry_type: TimelineEntryType;
+  id: string;
+  notes: string | null;
+  scheduled_at: string | null;
+  status: TimelineEntryStatus;
+};
+
+type ProjectTaskRow = {
+  completed_at: string | null;
+  due_date: string | null;
+  id: string;
+  notes: string | null;
+  sort_order: number;
+  status: ProjectTaskStatus;
+  title: string;
+};
+
+type StockBalanceOptionRow = {
+  average_unit_cost: number;
+  available_quantity: number;
+  id: string;
+  material_item_id: string;
+  material_items: {
+    color: string | null;
+    name: string;
+    primary_unit: MaterialUnit;
+    sku_code: string | null;
+    width_cm: number | null;
+  } | null;
+  total_value: number;
+  unit: MaterialUnit;
+};
+
+type ProjectCostingRow = {
+  id: string;
+  manual_rent_price: number | null;
+  manual_sell_price: number | null;
+  notes: string | null;
+  rent_multiplier: number;
+  sell_multiplier: number;
+  target_margin_percent: number;
+  title: string;
+};
+
+type CostingMaterialLineRow = {
+  costing_id: string;
+  description: string | null;
+  id: string;
+  line_cost: number;
+  material_item_id: string | null;
+  material_items: {
+    color: string | null;
+    name: string;
+    sku_code: string | null;
+    width_cm: number | null;
+  } | null;
+  saved_at: string | null;
+  status: CostingLineStatus;
+  unit: MaterialUnit;
+  unit_cost_snapshot: number;
+  used_quantity: number;
+};
+
+type CostingCostLineRow = {
+  amount: number;
+  category: ExpenseCategory;
+  costing_id: string;
+  expense_id: string | null;
+  id: string;
+  label: string;
+  notes: string | null;
+  paid_to: string | null;
+  saved_at: string | null;
+  status: CostingLineStatus;
+};
+
 function statusTone(status: ProjectStatus) {
   if (status === "completed" || status === "delivered" || status === "ready") {
     return "status-success";
@@ -64,6 +201,16 @@ function statusTone(status: ProjectStatus) {
   return "status-warning";
 }
 
+function formatSavedAt(date: string) {
+  return new Date(date).toLocaleString("id-ID", {
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 export default async function ProjectDetailPage({
   params,
 }: ProjectDetailPageProps) {
@@ -71,19 +218,41 @@ export default async function ProjectDetailPage({
   const business = await requireCurrentBusiness();
   const supabase = await createClient();
 
+  const { data: project, error: projectError } = await supabase
+    .from("projects")
+    .select(
+      "id, name, project_type, status, quoted_amount, estimated_cost_amount, deadline_date, notes, clients(id, name, phone, email)",
+    )
+    .eq("business_id", business.id)
+    .eq("id", id)
+    .single<ProjectDetail>();
+
+  if (projectError) {
+    throw new Error(projectError.message);
+  }
+
+  if (!project) {
+    notFound();
+  }
+
+  const { data: ensuredCostingId, error: ensureCostingError } = await supabase.rpc(
+    "ensure_project_costing",
+    { target_project_id: id },
+  );
+
+  if (ensureCostingError) {
+    throw new Error(ensureCostingError.message);
+  }
+
   const [
-    { data: project, error: projectError },
     { data: payments, error: paymentsError },
     { data: expenses, error: expensesError },
+    { data: measurements, error: measurementsError },
+    { data: timelineEntries, error: timelineError },
+    { data: projectTasks, error: tasksError },
+    { data: stockBalances, error: stockBalancesError },
+    { data: projectCosting, error: costingError },
   ] = await Promise.all([
-    supabase
-      .from("projects")
-      .select(
-        "id, name, project_type, status, quoted_amount, estimated_cost_amount, deadline_date, notes, clients(name, phone, email)",
-      )
-      .eq("business_id", business.id)
-      .eq("id", id)
-      .single<ProjectDetail>(),
     supabase
       .from("payments")
       .select("id, payment_type, amount, payment_method, paid_at, notes")
@@ -98,19 +267,105 @@ export default async function ProjectDetailPage({
       .eq("project_id", id)
       .order("spent_at", { ascending: false })
       .returns<ExpenseRow[]>(),
+    supabase
+      .from("measurement_sets")
+      .select("id, title, measured_at, measurements, notes, created_at")
+      .eq("business_id", business.id)
+      .eq("client_id", project.clients?.id ?? "")
+      .is("project_id", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .returns<MeasurementSetRow[]>(),
+    supabase
+      .from("project_timeline_entries")
+      .select("id, entry_type, status, scheduled_at, completed_at, notes")
+      .eq("business_id", business.id)
+      .eq("project_id", id)
+      .order("scheduled_at", { ascending: true })
+      .returns<TimelineEntryRow[]>(),
+    supabase
+      .from("project_tasks")
+      .select("id, title, status, sort_order, due_date, completed_at, notes")
+      .eq("business_id", business.id)
+      .eq("project_id", id)
+      .order("sort_order", { ascending: true })
+      .returns<ProjectTaskRow[]>(),
+    supabase
+      .from("material_stock_balances")
+      .select(
+        "id, material_item_id, unit, available_quantity, average_unit_cost, total_value, material_items(name, color, sku_code, width_cm, primary_unit)",
+      )
+      .eq("business_id", business.id)
+      .order("updated_at", { ascending: false })
+      .returns<StockBalanceOptionRow[]>(),
+    supabase
+      .from("project_costings")
+      .select(
+        "id, title, rent_multiplier, sell_multiplier, target_margin_percent, manual_rent_price, manual_sell_price, notes",
+      )
+      .eq("business_id", business.id)
+      .eq("id", ensuredCostingId)
+      .is("archived_at", null)
+      .single<ProjectCostingRow>(),
   ]);
 
-  const firstError = projectError ?? paymentsError ?? expensesError;
+  const firstError =
+    paymentsError ??
+    expensesError ??
+    measurementsError ??
+    timelineError ??
+    tasksError ??
+    stockBalancesError ??
+    costingError;
   if (firstError) {
     throw new Error(firstError.message);
   }
 
-  if (!project) {
-    notFound();
+  if (!projectCosting) {
+    throw new Error("Quotation proyek tidak ditemukan.");
   }
 
   const paymentRows = payments ?? [];
   const expenseRows = expenses ?? [];
+  const measurementRows = measurements ?? [];
+  const timelineRows = timelineEntries ?? [];
+  const taskRows = projectTasks ?? [];
+  const stockBalanceRows = stockBalances ?? [];
+  const costing = projectCosting;
+
+  const [
+    { data: materialLines, error: materialLinesError },
+    { data: costLines, error: costLinesError },
+  ] = await Promise.all([
+    supabase
+      .from("project_costing_material_lines")
+      .select(
+        "id, costing_id, material_item_id, description, used_quantity, unit, unit_cost_snapshot, line_cost, status, saved_at, material_items(name, color, sku_code, width_cm)",
+      )
+      .eq("business_id", business.id)
+      .eq("costing_id", costing.id)
+      .order("created_at", { ascending: true })
+      .returns<CostingMaterialLineRow[]>(),
+    supabase
+      .from("project_costing_cost_lines")
+      .select("id, costing_id, label, category, amount, paid_to, notes, status, saved_at, expense_id")
+      .eq("business_id", business.id)
+      .eq("costing_id", costing.id)
+      .order("created_at", { ascending: true })
+      .returns<CostingCostLineRow[]>(),
+  ]);
+
+  const costingDetailError = materialLinesError ?? costLinesError;
+
+  if (costingDetailError) {
+    throw new Error(costingDetailError.message);
+  }
+
+  const materialLineRows = materialLines ?? [];
+  const costLineRows = costLines ?? [];
+  const savedMaterialCostRows = materialLineRows
+    .filter((line) => line.status === "saved")
+    .map((line) => ({ amount: Number(line.line_cost) }));
 
   const summary = calculateProjectSummary(
     {
@@ -121,7 +376,10 @@ export default async function ProjectDetailPage({
       amount: Number(payment.amount),
       paymentType: payment.payment_type,
     })),
-    expenseRows.map((expense) => ({ amount: Number(expense.amount) })),
+    [
+      ...expenseRows.map((expense) => ({ amount: Number(expense.amount) })),
+      ...savedMaterialCostRows,
+    ],
   );
 
   const summaryCards = [
@@ -146,9 +404,49 @@ export default async function ProjectDetailPage({
       value: formatRupiah(summary.actualProfitIfFullyPaid),
     },
   ];
+  const health = getProjectHealth({
+    deadlineDate: project.deadline_date,
+    quotedAmount: Number(project.quoted_amount),
+    status: project.status,
+    summary,
+  });
   const returnToProject = `/projects/${project.id}`;
   const quickPaymentHref = `/payments/new?projectId=${project.id}&returnTo=${encodeURIComponent(returnToProject)}`;
   const quickExpenseHref = `/expenses/new?projectId=${project.id}&returnTo=${encodeURIComponent(returnToProject)}`;
+  const checklistProgress = calculateChecklistProgress(taskRows);
+  const latestClientMeasurement = measurementRows[0];
+  const quotationHpp = calculateProjectHpp({
+    costLines: costLineRows.map((line) => ({
+      amount: Number(line.amount),
+    })),
+    materialLines: materialLineRows.map((line) => ({
+      lineCost: Number(line.line_cost),
+    })),
+  });
+  const recordedHpp = calculateProjectHpp({
+    costLines: costLineRows
+      .filter((line) => line.status === "saved")
+      .map((line) => ({ amount: Number(line.amount) })),
+    materialLines: materialLineRows
+      .filter((line) => line.status === "saved")
+      .map((line) => ({ lineCost: Number(line.line_cost) })),
+  });
+  const rentSuggestion =
+    costing.manual_rent_price ??
+    calculateMultiplierPrice({
+      hpp: quotationHpp,
+      multiplier: Number(costing.rent_multiplier),
+    });
+  const sellSuggestion =
+    costing.manual_sell_price ??
+    calculateMultiplierPrice({
+      hpp: quotationHpp,
+      multiplier: Number(costing.sell_multiplier),
+    });
+  const targetMarginPrice = calculateTargetMarginPrice({
+    hpp: quotationHpp,
+    marginPercent: Number(costing.target_margin_percent),
+  });
 
   return (
     <>
@@ -184,6 +482,33 @@ export default async function ProjectDetailPage({
           </article>
         ))}
       </section>
+
+      <article className="card health-card">
+        <div className="health-card-header">
+          <div>
+            <p className="page-kicker">Kesehatan proyek</p>
+            <h2>Prioritas owner berikutnya</h2>
+          </div>
+          <span className={`status status-${projectHealthTones[health]}`}>
+            {projectHealthLabels[health]}
+          </span>
+        </div>
+        <div className="health-grid">
+          <div className="health-metric">
+            <span>Sisa tagihan</span>
+            <strong>{formatRupiah(Math.max(summary.balanceDue, 0))}</strong>
+          </div>
+          <div className="health-metric">
+            <span>Margin</span>
+            <strong>{formatPercent(summary.marginPercent)}</strong>
+          </div>
+          <div className="health-metric">
+            <span>Cash position</span>
+            <strong>{formatRupiah(summary.cashPositionNow)}</strong>
+          </div>
+        </div>
+        <p className="next-action">{projectHealthNextActions[health]}</p>
+      </article>
 
       <section className="content-grid">
         <article className="card">
@@ -231,6 +556,509 @@ export default async function ProjectDetailPage({
           </div>
           {project.notes ? <p className="muted">{project.notes}</p> : null}
         </article>
+      </section>
+
+      <section className="content-grid">
+        <article className="card">
+          <div className="section-heading">
+            <h2>HPP dan quotation</h2>
+            <span className="status status-info">1 quotation</span>
+          </div>
+          <div className="finance-stack">
+            <div className="finance-tile finance-tile-blue">
+              <p>HPP quotation</p>
+              <strong>{formatRupiah(quotationHpp)}</strong>
+            </div>
+            <div className="finance-tile finance-tile-green">
+              <p>HPP tercatat</p>
+              <strong>{formatRupiah(recordedHpp)}</strong>
+            </div>
+            <div className="finance-tile finance-tile-blue">
+              <p>Saran rent / sell</p>
+              <strong>
+                {formatRupiah(rentSuggestion)} / {formatRupiah(sellSuggestion)}
+              </strong>
+            </div>
+            <div className="finance-tile finance-tile-red">
+              <p>Harga target margin</p>
+              <strong>{formatRupiah(targetMarginPrice)}</strong>
+            </div>
+          </div>
+
+          <form action={updateProjectCostingAction} className="form-stack">
+            <input name="projectId" type="hidden" value={project.id} />
+            <input name="costingId" type="hidden" value={costing.id} />
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="rentMultiplier">Multiplier rent</label>
+                <input
+                  className="input"
+                  defaultValue={Number(costing.rent_multiplier)}
+                  id="rentMultiplier"
+                  min="0"
+                  name="rentMultiplier"
+                  required
+                  step="0.1"
+                  type="number"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="sellMultiplier">Multiplier sell</label>
+                <input
+                  className="input"
+                  defaultValue={Number(costing.sell_multiplier)}
+                  id="sellMultiplier"
+                  min="0"
+                  name="sellMultiplier"
+                  required
+                  step="0.1"
+                  type="number"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="targetMarginPercent">Target margin %</label>
+                <input
+                  className="input"
+                  defaultValue={Number(costing.target_margin_percent)}
+                  id="targetMarginPercent"
+                  max="99"
+                  min="0"
+                  name="targetMarginPercent"
+                  required
+                  step="0.1"
+                  type="number"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="manualRentPrice">Override rent</label>
+                <MoneyInput
+                  defaultValue={costing.manual_rent_price}
+                  id="manualRentPrice"
+                  name="manualRentPrice"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="manualSellPrice">Override sell</label>
+                <MoneyInput
+                  defaultValue={costing.manual_sell_price}
+                  id="manualSellPrice"
+                  name="manualSellPrice"
+                />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="costingNotes">Catatan quotation</label>
+              <textarea
+                className="textarea"
+                defaultValue={costing.notes ?? ""}
+                id="costingNotes"
+                name="notes"
+              />
+            </div>
+            <button className="button-secondary compact-button" type="submit">
+              Simpan Quotation
+            </button>
+          </form>
+
+          {materialLineRows.length > 0 ? (
+            <div className="list costing-sublist">
+              {materialLineRows.map((line) => (
+                <div className="row" key={line.id}>
+                  <div>
+                    <strong>
+                      {line.material_items
+                        ? formatMaterialSku({
+                            color: line.material_items.color,
+                            name: line.material_items.name,
+                            skuCode: line.material_items.sku_code,
+                            widthCm: line.material_items.width_cm,
+                          })
+                        : "Bahan"}
+                    </strong>
+                    <p className="muted">
+                      {costingLineStatusLabels[line.status]} /{" "}
+                      {Number(line.used_quantity)} {materialUnitLabels[line.unit]} x{" "}
+                      {formatRupiah(Number(line.unit_cost_snapshot))}
+                    </p>
+                    {line.description ? (
+                      <p className="muted">{line.description}</p>
+                    ) : null}
+                  </div>
+                  <div className="inline-form">
+                    <strong>{formatRupiah(Number(line.line_cost))}</strong>
+                    {line.status === "draft" && business.role === "owner" ? (
+                      <form action={saveProjectMaterialLineAction}>
+                        <input name="projectId" type="hidden" value={project.id} />
+                        <input name="lineId" type="hidden" value={line.id} />
+                        <button className="button compact-button" type="submit">
+                          Catat
+                        </button>
+                      </form>
+                    ) : null}
+                    {(line.status === "draft" || business.role === "owner") ? (
+                      <form action={deleteProjectMaterialLineAction}>
+                        <input name="projectId" type="hidden" value={project.id} />
+                        <input name="lineId" type="hidden" value={line.id} />
+                        <button
+                          className="button-secondary compact-button"
+                          type="submit"
+                        >
+                          Hapus
+                        </button>
+                      </form>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {costLineRows.length > 0 ? (
+            <div className="list costing-sublist">
+              {costLineRows.map((line) => (
+                <div className="row" key={line.id}>
+                  <div>
+                    <strong>{line.label}</strong>
+                    <p className="muted">
+                      {costingLineStatusLabels[line.status]} /{" "}
+                      {expenseCategoryLabels[line.category]}
+                      {line.paid_to ? ` / ${line.paid_to}` : ""}
+                    </p>
+                  </div>
+                  <div className="inline-form">
+                    <strong>{formatRupiah(Number(line.amount))}</strong>
+                    {line.status === "draft" && business.role === "owner" ? (
+                      <form action={saveProjectCostLineAction}>
+                        <input name="projectId" type="hidden" value={project.id} />
+                        <input name="lineId" type="hidden" value={line.id} />
+                        <button className="button compact-button" type="submit">
+                          Catat
+                        </button>
+                      </form>
+                    ) : null}
+                    {(line.status === "draft" || business.role === "owner") ? (
+                      <form action={deleteProjectCostLineAction}>
+                        <input name="projectId" type="hidden" value={project.id} />
+                        <input name="lineId" type="hidden" value={line.id} />
+                        <button
+                          className="button-secondary compact-button"
+                          type="submit"
+                        >
+                          Hapus
+                        </button>
+                      </form>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </article>
+
+        <article className="card">
+          <h2>Tambah line quotation</h2>
+          {stockBalanceRows.length > 0 ? (
+            <form action={addCostingMaterialLineAction} className="form-stack">
+              <input name="projectId" type="hidden" value={project.id} />
+              <input name="costingId" type="hidden" value={costing.id} />
+              <div className="field">
+                <label htmlFor="materialItemId">SKU bahan</label>
+                <select
+                  className="select"
+                  id="materialItemId"
+                  name="materialItemId"
+                  required
+                >
+                  {stockBalanceRows.map((balance) => (
+                    <option key={balance.id} value={balance.material_item_id}>
+                      {balance.material_items
+                        ? formatMaterialSku({
+                            color: balance.material_items.color,
+                            name: balance.material_items.name,
+                            skuCode: balance.material_items.sku_code,
+                            widthCm: balance.material_items.width_cm,
+                          })
+                        : "Bahan"}{" "}
+                      / tersedia {Number(balance.available_quantity)}{" "}
+                      {materialUnitLabels[balance.unit]} / avg{" "}
+                      {formatRupiah(Number(balance.average_unit_cost))}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="usedQuantity">Qty pakai</label>
+                  <input
+                    className="input"
+                    id="usedQuantity"
+                    min="0.001"
+                    name="usedQuantity"
+                    required
+                    step="0.001"
+                    type="number"
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="description">Catatan bahan</label>
+                  <input className="input" id="description" name="description" />
+                </div>
+              </div>
+              <button className="button-secondary compact-button" type="submit">
+                Tambah Bahan
+              </button>
+            </form>
+          ) : (
+            <p className="muted">
+              Belum ada stock SKU. Tambahkan pembelian dari menu Bahan.
+            </p>
+          )}
+
+          <form action={addCostingCostLineAction} className="form-stack">
+            <input name="projectId" type="hidden" value={project.id} />
+            <input name="costingId" type="hidden" value={costing.id} />
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="costLabel">Biaya</label>
+                <select className="select" id="costLabel" name="label" required>
+                  {defaultCostLineLabels.map((label) => (
+                    <option key={label} value={label}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="costCategory">Kategori expense</label>
+                <select
+                  className="select"
+                  id="costCategory"
+                  name="category"
+                  required
+                >
+                  {expenseCategories.map((category) => (
+                    <option key={category} value={category}>
+                      {expenseCategoryLabels[category]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="costAmount">Nominal</label>
+                <MoneyInput id="costAmount" name="amount" required />
+              </div>
+              <div className="field">
+                <label htmlFor="paidTo">Dibayar ke</label>
+                <input className="input" id="paidTo" name="paidTo" />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="costNotes">Catatan</label>
+              <textarea className="textarea" id="costNotes" name="notes" />
+            </div>
+            <button className="button-secondary compact-button" type="submit">
+              Tambah Biaya
+            </button>
+          </form>
+        </article>
+      </section>
+
+      <section className="card">
+        <div className="section-heading">
+          <div>
+            <p className="page-kicker">Dari profil klien</p>
+            <h2>Ukuran klien terkini</h2>
+            {latestClientMeasurement ? (
+              <p className="muted">
+                Disimpan {formatSavedAt(latestClientMeasurement.created_at)}
+              </p>
+            ) : (
+              <p className="muted">
+                Belum ada ukuran di profil klien.
+              </p>
+            )}
+          </div>
+          {project.clients?.id ? (
+            <Link
+              className="button-secondary compact-button"
+              href={`/clients/${project.clients.id}`}
+            >
+              Buka Klien
+            </Link>
+          ) : null}
+        </div>
+        {latestClientMeasurement ? (
+          <div className="measurement-history-grid">
+            {defaultMeasurementFields.map((field) => (
+              <div className="history-measurement" key={field.key}>
+                <span>{field.label}</span>
+                <strong>
+                  {latestClientMeasurement.measurements[field.key] || "-"}
+                </strong>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">
+            Tambahkan ukuran dari halaman klien supaya semua proyek mengambil
+            angka terbaru yang sama.
+          </p>
+        )}
+      </section>
+
+      <section className="content-grid">
+        <article className="card">
+          <div className="section-heading">
+            <h2>Fitting dan revisi</h2>
+            <span className="status status-info">
+              {timelineRows.length} agenda
+            </span>
+          </div>
+          {timelineRows.length > 0 ? (
+            <div className="list">
+              {timelineRows.map((entry) => (
+                <div className="row" key={entry.id}>
+                  <div>
+                    <strong>{timelineEntryTypeLabels[entry.entry_type]}</strong>
+                    <p className="muted">
+                      {entry.scheduled_at
+                        ? new Date(entry.scheduled_at).toLocaleDateString("id-ID")
+                        : "Tanggal belum diisi"}
+                      {entry.completed_at
+                        ? ` - selesai ${new Date(entry.completed_at).toLocaleDateString(
+                            "id-ID",
+                          )}`
+                        : ""}
+                    </p>
+                    {entry.notes ? <p className="muted">{entry.notes}</p> : null}
+                  </div>
+                  <form action={updateTimelineEntryStatusAction} className="inline-form">
+                    <input name="entryId" type="hidden" value={entry.id} />
+                    <input name="projectId" type="hidden" value={project.id} />
+                    <select
+                      className="select compact-select"
+                      defaultValue={entry.status}
+                      name="status"
+                    >
+                      {timelineEntryStatuses.map((status) => (
+                        <option key={status} value={status}>
+                          {timelineEntryStatusLabels[status]}
+                        </option>
+                      ))}
+                    </select>
+                    <button className="button-secondary compact-button" type="submit">
+                      Update
+                    </button>
+                  </form>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="muted">
+              Belum ada agenda fitting, revisi, approval, atau delivery.
+            </p>
+          )}
+        </article>
+
+        <article className="card">
+          <h2>Tambah agenda</h2>
+          <form action={createTimelineEntryAction} className="form-stack">
+            <input name="projectId" type="hidden" value={project.id} />
+            <input name="returnTo" type="hidden" value={returnToProject} />
+            <div className="field">
+              <label htmlFor="entryType">Tipe agenda</label>
+              <select className="select" id="entryType" name="entryType" required>
+                {timelineEntryTypes.map((entryType) => (
+                  <option key={entryType} value={entryType}>
+                    {timelineEntryTypeLabels[entryType]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="scheduledAt">Tanggal</label>
+              <input
+                className="input"
+                id="scheduledAt"
+                name="scheduledAt"
+                type="date"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="timelineNotes">Catatan</label>
+              <textarea className="textarea" id="timelineNotes" name="notes" />
+            </div>
+            <div className="form-actions">
+              <button className="button" type="submit">
+                Simpan Agenda
+              </button>
+            </div>
+          </form>
+        </article>
+      </section>
+
+      <section className="card">
+        <div className="section-heading">
+          <div>
+            <h2>Checklist produksi</h2>
+            <p className="muted">
+              {checklistProgress.done} dari {checklistProgress.total} tahap
+              selesai ({checklistProgress.percent}%).
+            </p>
+          </div>
+          {taskRows.length === 0 ? (
+            <form action={createDefaultProjectTasksAction}>
+              <input name="projectId" type="hidden" value={project.id} />
+              <button className="button" type="submit">
+                Buat Checklist
+              </button>
+            </form>
+          ) : null}
+        </div>
+        {taskRows.length > 0 ? (
+          <div className="task-grid">
+            {taskRows.map((task) => (
+              <form
+                action={updateProjectTaskStatusAction}
+                className="task-row"
+                key={task.id}
+              >
+                <input name="projectId" type="hidden" value={project.id} />
+                <input name="taskId" type="hidden" value={task.id} />
+                <div>
+                  <strong>{task.sort_order}. {task.title}</strong>
+                  {task.completed_at ? (
+                    <p className="muted">
+                      Selesai{" "}
+                      {new Date(task.completed_at).toLocaleDateString("id-ID")}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="inline-form">
+                  <select
+                    className="select compact-select"
+                    defaultValue={task.status}
+                    name="status"
+                  >
+                    {projectTaskStatuses.map((status) => (
+                      <option key={status} value={status}>
+                        {projectTaskStatusLabels[status]}
+                      </option>
+                    ))}
+                  </select>
+                  <button className="button-secondary compact-button" type="submit">
+                    Update
+                  </button>
+                </div>
+              </form>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">
+            Checklist belum dibuat untuk proyek ini. Proyek baru akan otomatis
+            mendapat checklist default.
+          </p>
+        )}
       </section>
 
       <section className="content-grid">
