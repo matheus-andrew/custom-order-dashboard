@@ -1,6 +1,7 @@
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
+import styles from "./clients.module.css";
 
 type ClientRow = {
   created_at: string;
@@ -26,11 +27,8 @@ export default async function ClientsPage() {
 
   return (
     <>
-      <header className="page-header">
-        <div>
-          <p className="muted">{business.name}</p>
-          <h1>Klien</h1>
-        </div>
+      <header className={`page-header ${styles.header}`}>
+        <h1>Klien</h1>
         <Link className="button" href="/clients/new">
           Klien Baru
         </Link>
@@ -38,7 +36,7 @@ export default async function ClientsPage() {
 
       <section className="table-shell">
         {clients.length > 0 ? (
-          <table className="data-table">
+          <table className={`data-table ${styles.table}`}>
             <thead>
               <tr>
                 <th>Nama</th>
@@ -50,9 +48,16 @@ export default async function ClientsPage() {
               {clients.map((client) => (
                 <tr key={client.id}>
                   <td>
-                    <Link href={`/clients/${client.id}`}>
+                    <div className={styles.identity}>
                       <strong>{client.name}</strong>
-                    </Link>
+                      <Link
+                        aria-label={`Lihat profil ${client.name}`}
+                        className="button-secondary compact-button"
+                        href={`/clients/${client.id}`}
+                      >
+                        Lihat profil
+                      </Link>
+                    </div>
                   </td>
                   <td>
                     <div>{client.phone || "-"}</div>

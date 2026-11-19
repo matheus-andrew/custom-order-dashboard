@@ -1,0 +1,19 @@
+.identity {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+
+.identity a {
+  padding-inline: 0;
+}
+
+.table td {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 981px) {
+  .header:global(.page-header) {
+    align-items: center;
+  }
+}
