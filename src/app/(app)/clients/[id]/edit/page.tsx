@@ -1,6 +1,7 @@
+import { ActionForm } from "@/components/action-form";
 import { notFound } from "next/navigation";
 import { requireCurrentBusiness } from "@/lib/business-context";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/neon/server";
 import { updateClientAction } from "../../actions";
 
 type EditClientPageProps = {
@@ -22,9 +23,9 @@ export default async function EditClientPage({
 }: EditClientPageProps) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const business = await requireCurrentBusiness();
-  const supabase = await createClient();
+  const ledger = await createClient();
 
-  const { data: client, error } = await supabase
+  const { data: client, error } = await ledger
     .from("clients")
     .select("id, name, phone, email, notes")
     .eq("business_id", business.id)
@@ -48,7 +49,7 @@ export default async function EditClientPage({
         </div>
       </header>
 
-      <form className="card form-grid" action={updateClientAction}>
+      <ActionForm className="card form-grid" action={updateClientAction}>
         <input name="clientId" type="hidden" value={client.id} />
 
         {query.error ? (
@@ -102,7 +103,7 @@ export default async function EditClientPage({
             Simpan Perubahan
           </button>
         </div>
-      </form>
+      </ActionForm>
     </>
   );
 }

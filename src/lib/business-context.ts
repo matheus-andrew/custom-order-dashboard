@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { cache } from "react";
+import { getLedgerAccess } from "@/lib/neon/server";
+import type { createClient } from "@/lib/neon/server";
 
 export type MemberRole = "owner" | "staff";
 
@@ -7,6 +9,8 @@ export type CurrentBusiness = {
   id: string;
   name: string;
   currency: string;
+  photo: string | null;
+  userName: string | null;
   role: MemberRole;
 };
 
@@ -14,6 +18,7 @@ type BusinessRow = {
   currency: string;
   id: string;
   name: string;
+  photo_data: string | null;
 };
 
 type MembershipRow = {
@@ -21,20 +26,18 @@ type MembershipRow = {
   role: MemberRole;
 };
 
-export async function requireCurrentBusiness(): Promise<CurrentBusiness> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+type BusinessAccess = { business: CurrentBusiness; ledger: Awaited<ReturnType<typeof createClient>> }
+  | { redirectTo: string; status: 401 | 403 };
 
-  if (!user) {
-    redirect("/signin");
-  }
+export const getCurrentBusinessAccess = cache(async (): Promise<BusinessAccess> => {
+  const access = await getLedgerAccess();
+  if ("redirectTo" in access) return access;
+  const { ledger, profileId } = access;
 
-  const { data: membership, error: membershipError } = await supabase
+  const { data: membership, error: membershipError } = await ledger
     .from("business_members")
     .select("business_id, role")
-    .eq("user_id", user.id)
+    .eq("user_id", profileId)
     .order("created_at", { ascending: true })
     .limit(1)
     .maybeSingle<MembershipRow>();
@@ -44,12 +47,12 @@ export async function requireCurrentBusiness(): Promise<CurrentBusiness> {
   }
 
   if (!membership) {
-    redirect("/onboarding");
+    return { redirectTo: "/onboarding", status: 403 } as const;
   }
 
-  const { data: business, error: businessError } = await supabase
+  const { data: business, error: businessError } = await ledger
     .from("businesses")
-    .select("id, name, currency")
+    .select("id, name, currency, photo_data")
     .eq("id", membership.business_id)
     .single<BusinessRow>();
 
@@ -58,11 +61,22 @@ export async function requireCurrentBusiness(): Promise<CurrentBusiness> {
   }
 
   return {
-    currency: business.currency,
-    id: business.id,
-    name: business.name,
-    role: membership.role,
+    business: {
+      currency: business.currency,
+      id: business.id,
+      name: business.name,
+      photo: business.photo_data,
+      userName: access.userName,
+      role: membership.role,
+    },
+    ledger,
   };
+});
+
+export async function requireCurrentBusiness(): Promise<CurrentBusiness> {
+  const access = await getCurrentBusinessAccess();
+  if ("redirectTo" in access) redirect(access.redirectTo);
+  return access.business;
 }
 
 export function requireOwner(business: CurrentBusiness) {

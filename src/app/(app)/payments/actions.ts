@@ -5,7 +5,9 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { paymentTypes } from "@/domain/transaction-types";
 import { requireCurrentBusiness } from "@/lib/business-context";
-import { createClient } from "@/lib/supabase/server";
+import { parseRupiahInput } from "@/lib/format";
+import { createClient } from "@/lib/neon/server";
+import { isFinanciallyTrackedProject } from "@/lib/financial-project";
 
 const paymentSchema = z.object({
   amount: z.coerce.number().min(0),
@@ -28,7 +30,7 @@ function safeReturnTo(value: string | undefined, fallback: string) {
 export async function createPaymentAction(formData: FormData) {
   const business = await requireCurrentBusiness();
   const payload = paymentSchema.parse({
-    amount: formData.get("amount"),
+    amount: parseRupiahInput(formData.get("amount")),
     notes: formData.get("notes"),
     paidAt: formData.get("paidAt"),
     paymentMethod: formData.get("paymentMethod"),
@@ -36,9 +38,12 @@ export async function createPaymentAction(formData: FormData) {
     projectId: formData.get("projectId"),
     returnTo: formData.get("returnTo")?.toString(),
   });
-  const supabase = await createClient();
+  const ledger = await createClient();
+  if (!(await isFinanciallyTrackedProject(ledger, business.id, payload.projectId))) {
+    redirect(`/payments/new?error=${encodeURIComponent("Pembayaran hanya bisa dicatat untuk order finansial.")}`);
+  }
 
-  const { error } = await supabase.from("payments").insert({
+  const { error } = await ledger.from("payments").insert({
     amount: payload.amount,
     business_id: business.id,
     notes: payload.notes || null,
@@ -65,7 +70,7 @@ const updatePaymentSchema = paymentSchema.extend({
 export async function updatePaymentAction(formData: FormData) {
   const business = await requireCurrentBusiness();
   const payload = updatePaymentSchema.parse({
-    amount: formData.get("amount"),
+    amount: parseRupiahInput(formData.get("amount")),
     notes: formData.get("notes"),
     paidAt: formData.get("paidAt"),
     paymentId: formData.get("paymentId"),
@@ -74,9 +79,12 @@ export async function updatePaymentAction(formData: FormData) {
     projectId: formData.get("projectId"),
     returnTo: formData.get("returnTo")?.toString(),
   });
-  const supabase = await createClient();
+  const ledger = await createClient();
+  if (!(await isFinanciallyTrackedProject(ledger, business.id, payload.projectId))) {
+    redirect(`/payments/${payload.paymentId}/edit?error=${encodeURIComponent("Pembayaran hanya bisa dicatat untuk order finansial.")}`);
+  }
 
-  const { error } = await supabase
+  const { error } = await ledger
     .from("payments")
     .update({
       amount: payload.amount,

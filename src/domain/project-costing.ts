@@ -53,6 +53,15 @@ export type CostLineInput = {
   status?: CostingLineStatus;
 };
 
+export type QuotationProjectAmountInput = {
+  costLines: CostLineInput[];
+  finalQuotedAmount: number;
+  materialLines: MaterialCostLineInput[];
+  rentMultiplier: number;
+  sellMultiplier: number;
+  targetMarginPercent: number;
+};
+
 export type StockBalanceInput = {
   availableQuantity: number;
   averageUnitCost: number;
@@ -123,6 +132,45 @@ export function calculateSavedProjectHpp({
     costLines: costLines.filter((line) => line.status === "saved"),
     materialLines: materialLines.filter((line) => line.status === "saved"),
   });
+}
+
+export function calculateQuotationProjectAmounts({
+  costLines,
+  finalQuotedAmount,
+  materialLines,
+  rentMultiplier,
+  sellMultiplier,
+  targetMarginPercent,
+}: QuotationProjectAmountInput) {
+  if (costLines.length + materialLines.length === 0) {
+    throw new Error("Quotation must have at least one cost line.");
+  }
+
+  if (finalQuotedAmount < 0) {
+    throw new Error("Final quoted amount must be non-negative.");
+  }
+
+  const estimatedCostAmount = calculateProjectHpp({
+    costLines,
+    materialLines,
+  });
+
+  return {
+    estimatedCostAmount,
+    quotedAmount: roundRupiah(finalQuotedAmount),
+    rentSuggestion: calculateMultiplierPrice({
+      hpp: estimatedCostAmount,
+      multiplier: rentMultiplier,
+    }),
+    sellSuggestion: calculateMultiplierPrice({
+      hpp: estimatedCostAmount,
+      multiplier: sellMultiplier,
+    }),
+    targetMarginPrice: calculateTargetMarginPrice({
+      hpp: estimatedCostAmount,
+      marginPercent: targetMarginPercent,
+    }),
+  };
 }
 
 export function calculateMultiplierPrice({

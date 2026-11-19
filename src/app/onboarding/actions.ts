@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/neon/server";
 
 const onboardingSchema = z.object({
   businessName: z.string().min(2),
@@ -15,17 +15,17 @@ export async function createBusinessAction(formData: FormData) {
     businessType: formData.get("businessType"),
   });
 
-  const supabase = await createClient();
+  const ledger = await createClient();
   const {
     data: { user },
     error: userError,
-  } = await supabase.auth.getUser();
+  } = await ledger.auth.getUser();
 
   if (userError || !user) {
     redirect("/signin");
   }
 
-  const { error: businessError } = await supabase.rpc(
+  const { error: businessError } = await ledger.rpc(
     "create_business_for_current_user",
     {
       business_name: payload.businessName,
@@ -41,5 +41,5 @@ export async function createBusinessAction(formData: FormData) {
     );
   }
 
-  redirect("/dashboard");
+  redirect("/calendar");
 }

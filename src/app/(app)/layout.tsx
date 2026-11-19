@@ -11,7 +11,7 @@ export default async function AuthenticatedAppLayout({
   const business = await requireCurrentBusiness();
 
   return (
-    <AppShell businessName={business.name} role={business.role}>
+    <AppShell businessName={business.name} businessPhoto={business.photo} role={business.role} userName={business.userName}>
       {children}
     </AppShell>
   );

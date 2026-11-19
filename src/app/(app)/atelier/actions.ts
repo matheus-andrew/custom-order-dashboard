@@ -14,7 +14,7 @@ import {
   normalizeMeasurementValues,
 } from "@/domain/measurements";
 import { requireCurrentBusiness } from "@/lib/business-context";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/neon/server";
 
 const measurementSchema = z.object({
   clientId: z.string().uuid(),
@@ -78,9 +78,9 @@ export async function createMeasurementSetAction(formData: FormData) {
       ]),
     ),
   );
-  const supabase = await createClient();
+  const ledger = await createClient();
 
-  const { error } = await supabase.from("measurement_sets").insert({
+  const { error } = await ledger.from("measurement_sets").insert({
     business_id: business.id,
     client_id: payload.clientId,
     measured_at: payload.measuredAt,
@@ -115,9 +115,9 @@ export async function createTimelineEntryAction(formData: FormData) {
     returnTo: formData.get("returnTo")?.toString(),
     scheduledAt: formData.get("scheduledAt"),
   });
-  const supabase = await createClient();
+  const ledger = await createClient();
 
-  const { error } = await supabase.from("project_timeline_entries").insert({
+  const { error } = await ledger.from("project_timeline_entries").insert({
     business_id: business.id,
     entry_type: payload.entryType,
     notes: payload.notes || null,
@@ -133,6 +133,7 @@ export async function createTimelineEntryAction(formData: FormData) {
     );
   }
 
+  revalidatePath("/projects");
   revalidatePath(fallback);
   redirect(safeReturnTo(payload.returnTo, fallback));
 }
@@ -144,9 +145,9 @@ export async function updateTimelineEntryStatusAction(formData: FormData) {
     projectId: formData.get("projectId"),
     status: formData.get("status"),
   });
-  const supabase = await createClient();
+  const ledger = await createClient();
 
-  const { error } = await supabase
+  const { error } = await ledger
     .from("project_timeline_entries")
     .update({
       completed_at:
@@ -164,6 +165,7 @@ export async function updateTimelineEntryStatusAction(formData: FormData) {
     );
   }
 
+  revalidatePath("/projects");
   revalidatePath(fallback);
   redirect(fallback);
 }
@@ -173,9 +175,9 @@ export async function createDefaultProjectTasksAction(formData: FormData) {
   const payload = taskSeedSchema.parse({
     projectId: formData.get("projectId"),
   });
-  const supabase = await createClient();
+  const ledger = await createClient();
 
-  const { count, error: countError } = await supabase
+  const { count, error: countError } = await ledger
     .from("project_tasks")
     .select("id", { count: "exact", head: true })
     .eq("business_id", business.id)
@@ -189,7 +191,7 @@ export async function createDefaultProjectTasksAction(formData: FormData) {
   }
 
   if ((count ?? 0) === 0) {
-    const { error } = await supabase.from("project_tasks").insert(
+    const { error } = await ledger.from("project_tasks").insert(
       defaultProjectTasks.map((title, index) => ({
         business_id: business.id,
         project_id: payload.projectId,
@@ -217,9 +219,9 @@ export async function updateProjectTaskStatusAction(formData: FormData) {
     status: formData.get("status"),
     taskId: formData.get("taskId"),
   });
-  const supabase = await createClient();
+  const ledger = await createClient();
 
-  const { error } = await supabase
+  const { error } = await ledger
     .from("project_tasks")
     .update({
       completed_at:

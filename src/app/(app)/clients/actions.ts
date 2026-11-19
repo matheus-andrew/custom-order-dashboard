@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireCurrentBusiness } from "@/lib/business-context";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/neon/server";
 
 const clientSchema = z.object({
   email: z.string().email().optional().or(z.literal("")),
@@ -21,9 +21,9 @@ export async function createClientAction(formData: FormData) {
     notes: formData.get("notes"),
     phone: formData.get("phone"),
   });
-  const supabase = await createClient();
+  const ledger = await createClient();
 
-  const { error } = await supabase.from("clients").insert({
+  const { error } = await ledger.from("clients").insert({
     business_id: business.id,
     email: payload.email || null,
     name: payload.name,
@@ -51,9 +51,9 @@ export async function updateClientAction(formData: FormData) {
     notes: formData.get("notes"),
     phone: formData.get("phone"),
   });
-  const supabase = await createClient();
+  const ledger = await createClient();
 
-  const { error } = await supabase
+  const { error } = await ledger
     .from("clients")
     .update({
       email: payload.email || null,

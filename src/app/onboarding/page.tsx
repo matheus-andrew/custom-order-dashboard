@@ -1,3 +1,5 @@
+import { PublicHeader } from "@/components/public-header";
+import { ActionForm } from "@/components/action-form";
 import { createBusinessAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -15,12 +17,11 @@ export default async function OnboardingPage({
 
   return (
     <main className="auth-page">
-      <form className="auth-card" action={createBusinessAction}>
-        <p className="muted">Setup bisnis</p>
+      <PublicHeader />
+      <ActionForm className="auth-card" action={createBusinessAction}>
         <h1>Nama studio kamu</h1>
         <p>
-          Data bisnis menjadi batas utama untuk RLS, role staff, project,
-          subscription, dan dashboard.
+          Nama ini akan tampil di dasbor dan dapat diubah di Pengaturan.
         </p>
 
         {params.error ? (
@@ -59,7 +60,7 @@ export default async function OnboardingPage({
             Buat Bisnis
           </button>
         </div>
-      </form>
+      </ActionForm>
     </main>
   );
 }

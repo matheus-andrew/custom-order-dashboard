@@ -1,10 +1,16 @@
+import { ActionForm } from "@/components/action-form";
 import { createMaterialItemAction, createStockPurchaseAction } from "@/app/(app)/materials/actions";
+import { MaterialSkuDialog } from "@/components/material-sku-dialog";
 import { MoneyInput } from "@/components/money-input";
+import { PendingSubmitButton } from "@/components/pending-submit-button";
+import { StockPurchaseDialog } from "@/components/stock-purchase-dialog";
+import { createMaterialNeedAction, updateMaterialNeedStatusAction } from "@/app/(app)/workspace/actions";
+import { materialNeedStatusLabels, materialNeedStatuses, type MaterialNeedStatus } from "@/domain/atelier-production";
 import { formatMaterialSku } from "@/domain/material-sku";
 import { materialUnitLabels, materialUnits, type MaterialUnit } from "@/domain/project-costing";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { formatRupiah } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/neon/server";
 
 type MaterialItemRow = {
   category: string | null;
@@ -49,45 +55,256 @@ type StockPurchaseRow = {
   unit_cost: number;
 };
 
+type ProjectOption = { id: string; name: string };
+type MaterialNeedRow = {
+  id: string;
+  name: string;
+  notes: string | null;
+  project_id: string;
+  projects: { name: string } | null;
+  quantity: number | null;
+  status: MaterialNeedStatus;
+  target_date: string | null;
+  unit: string | null;
+};
+
 function stockForItem(item: MaterialItemRow, balances: StockBalanceRow[]) {
   return balances.find((balance) => balance.material_item_id === item.id);
 }
 
-export default async function MaterialsPage() {
+function MaterialItemForm({
+  error,
+  idPrefix,
+  nextStep,
+}: {
+  error?: string;
+  idPrefix: string;
+  nextStep?: "purchaseStock";
+}) {
+  return (
+    <ActionForm action={createMaterialItemAction} className="form-stack">
+      {nextStep ? <input name="nextStep" type="hidden" value={nextStep} /> : null}
+
+      {error ? (
+        <p className="status status-danger field-full">{error}</p>
+      ) : null}
+
+      <div className="field">
+        <label htmlFor={`${idPrefix}-materialName`}>Fabric name</label>
+        <input
+          className="input"
+          id={`${idPrefix}-materialName`}
+          name="name"
+          placeholder="Lace utama, satin silk, organza"
+          required
+        />
+      </div>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor={`${idPrefix}-materialColor`}>Color</label>
+          <input
+            className="input"
+            id={`${idPrefix}-materialColor`}
+            name="color"
+            placeholder="Ivory, broken white, maroon"
+            required
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={`${idPrefix}-materialSkuCode`}>Code</label>
+          <input
+            className="input"
+            id={`${idPrefix}-materialSkuCode`}
+            name="skuCode"
+            placeholder="A-120, BW-09"
+            required
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={`${idPrefix}-materialWidthCm`}>Lebar (cm)</label>
+          <input
+            className="input"
+            id={`${idPrefix}-materialWidthCm`}
+            min="0.01"
+            name="widthCm"
+            placeholder="150"
+            required
+            step="0.01"
+            type="number"
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={`${idPrefix}-primaryUnit`}>Unit utama</label>
+          <select
+            className="select"
+            id={`${idPrefix}-primaryUnit`}
+            name="primaryUnit"
+            required
+          >
+            {materialUnits.map((unit) => (
+              <option key={unit} value={unit}>
+                {materialUnitLabels[unit]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor={`${idPrefix}-materialNotes`}>Catatan</label>
+        <textarea
+          className="textarea"
+          id={`${idPrefix}-materialNotes`}
+          name="notes"
+        />
+      </div>
+      <div className="form-actions">
+        <PendingSubmitButton className="button" pendingLabel="Menyimpan...">
+          Simpan SKU
+        </PendingSubmitButton>
+      </div>
+    </ActionForm>
+  );
+}
+
+function StockPurchaseForm({
+  error,
+  idPrefix,
+  items,
+}: {
+  error?: string;
+  idPrefix: string;
+  items: MaterialItemRow[];
+}) {
+  return (
+    <ActionForm action={createStockPurchaseAction} className="form-stack">
+      {error ? (
+        <p className="status status-danger field-full">{error}</p>
+      ) : null}
+
+      <div className="field">
+        <label htmlFor={`${idPrefix}-materialItemId`}>SKU bahan</label>
+        <select
+          className="select"
+          id={`${idPrefix}-materialItemId`}
+          name="materialItemId"
+          required
+        >
+          {items.map((item) => (
+            <option key={item.id} value={item.id}>
+              {formatMaterialSku({
+                color: item.color,
+                name: item.name,
+                skuCode: item.sku_code,
+                widthCm: item.width_cm,
+              })}{" "}
+              / {materialUnitLabels[item.primary_unit]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor={`${idPrefix}-supplierName`}>Toko/supplier</label>
+          <input
+            className="input"
+            id={`${idPrefix}-supplierName`}
+            name="supplierName"
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={`${idPrefix}-purchasedQuantity`}>Qty beli</label>
+          <input
+            className="input"
+            id={`${idPrefix}-purchasedQuantity`}
+            min="0.001"
+            name="purchasedQuantity"
+            required
+            step="0.001"
+            type="number"
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={`${idPrefix}-totalCost`}>Total beli</label>
+          <MoneyInput id={`${idPrefix}-totalCost`} name="totalCost" required />
+        </div>
+        <div className="field">
+          <label htmlFor={`${idPrefix}-purchasedAt`}>Tanggal beli</label>
+          <input
+            className="input"
+            defaultValue={new Date().toISOString().slice(0, 10)}
+            id={`${idPrefix}-purchasedAt`}
+            name="purchasedAt"
+            required
+            type="date"
+          />
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor={`${idPrefix}-purchaseNotes`}>Catatan</label>
+        <textarea
+          className="textarea"
+          id={`${idPrefix}-purchaseNotes`}
+          name="notes"
+        />
+      </div>
+      <div className="form-actions">
+        <PendingSubmitButton className="button" pendingLabel="Mencatat...">
+          Catat Pembelian
+        </PendingSubmitButton>
+      </div>
+    </ActionForm>
+  );
+}
+
+type MaterialsPageProps = {
+  searchParams: Promise<{
+    createSku?: string;
+    error?: string;
+    purchaseStock?: string;
+  }>;
+};
+
+export default async function MaterialsPage({ searchParams }: MaterialsPageProps) {
+  const params = await searchParams;
   const business = await requireCurrentBusiness();
-  const supabase = await createClient();
+  const ledger = await createClient();
 
   const [
     { data: materialItems, error: materialItemsError },
     { data: stockBalances, error: stockBalancesError },
     { data: stockPurchases, error: stockPurchasesError },
+    { data: projects, error: projectsError },
+    { data: materialNeeds, error: materialNeedsError },
   ] = await Promise.all([
-    supabase
+    ledger
       .from("material_items")
       .select("id, name, category, color, sku_code, width_cm, primary_unit, notes")
       .eq("business_id", business.id)
       .order("created_at", { ascending: false })
       .returns<MaterialItemRow[]>(),
-    supabase
+    ledger
       .from("material_stock_balances")
       .select(
-        "id, material_item_id, unit, available_quantity, average_unit_cost, total_value, material_items(name, color, sku_code, width_cm, primary_unit)",
+        "id, material_item_id, unit, available_quantity, average_unit_cost, total_value, material_items!material_stock_balances_material_item_id_fkey(name, color, sku_code, width_cm, primary_unit)",
       )
       .eq("business_id", business.id)
       .order("updated_at", { ascending: false })
       .returns<StockBalanceRow[]>(),
-    supabase
+    ledger
       .from("material_stock_purchases")
       .select(
-        "id, supplier_name, unit, purchased_quantity, total_cost, unit_cost, purchased_at, material_items(name, color, sku_code, width_cm)",
+        "id, supplier_name, unit, purchased_quantity, total_cost, unit_cost, purchased_at, material_items!material_stock_purchases_material_item_id_fkey(name, color, sku_code, width_cm)",
       )
       .eq("business_id", business.id)
       .order("purchased_at", { ascending: false })
       .limit(8)
       .returns<StockPurchaseRow[]>(),
+    ledger.from("projects").select("id, name").eq("business_id", business.id).order("name", { ascending: true }).returns<ProjectOption[]>(),
+    ledger.from("project_material_needs").select("id, project_id, name, quantity, unit, status, target_date, notes, projects(name)")
+      .eq("business_id", business.id).order("target_date", { ascending: true }).returns<MaterialNeedRow[]>(),
   ]);
 
-  const firstError = materialItemsError ?? stockBalancesError ?? stockPurchasesError;
+  const firstError = materialItemsError ?? stockBalancesError ?? stockPurchasesError ?? projectsError ?? materialNeedsError;
 
   if (firstError) {
     throw new Error(firstError.message);
@@ -106,6 +323,38 @@ export default async function MaterialsPage() {
 
   return (
     <>
+      {params.createSku ? (
+        <MaterialSkuDialog>
+          <MaterialItemForm
+            error={params.error}
+            idPrefix="sku-modal"
+            nextStep="purchaseStock"
+          />
+        </MaterialSkuDialog>
+      ) : null}
+
+      {params.purchaseStock ? (
+        <StockPurchaseDialog>
+          {business.role === "owner" ? (
+            items.length > 0 ? (
+              <StockPurchaseForm
+                error={params.error}
+                idPrefix="purchase-modal"
+                items={items}
+              />
+            ) : (
+              <p className="muted">
+                Buat SKU bahan dulu, lalu catat pembelian stock.
+              </p>
+            )
+          ) : (
+            <p className="muted">
+              Staff bisa melihat stock. Pembelian stock dicatat oleh owner.
+            </p>
+          )}
+        </StockPurchaseDialog>
+      ) : null}
+
       <header className="page-header">
         <div>
           <p className="page-kicker">Gudang bahan</p>
@@ -130,144 +379,43 @@ export default async function MaterialsPage() {
 
       <section className="content-grid">
         <article className="card">
+          <div className="section-heading"><div><p className="muted">Kesiapan produksi</p><h2>Tambah kebutuhan bahan</h2></div></div>
+          {projects?.length ? (
+            <ActionForm action={createMaterialNeedAction} className="form-grid">
+              <label className="field field-full"><span>Proyek</span><select className="input" name="projectId" required>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+              <label className="field"><span>Bahan yang dibutuhkan</span><input className="input" name="name" placeholder="Contoh: lace ivory" required /></label>
+              <label className="field"><span>Jumlah</span><input className="input" name="quantity" type="number" min="0.001" step="0.001" /></label>
+              <label className="field"><span>Satuan</span><input className="input" name="unit" placeholder="meter, pcs" /></label>
+              <label className="field"><span>Target tersedia</span><input className="input" name="targetDate" type="date" /></label>
+              <label className="field"><span>Status</span><select className="input" defaultValue="planned" name="status">{materialNeedStatuses.map((status) => <option key={status} value={status}>{materialNeedStatusLabels[status]}</option>)}</select></label>
+              <label className="field field-full"><span>Catatan</span><input className="input" name="notes" /></label>
+              <button className="button field-full" type="submit">Simpan kebutuhan</button>
+            </ActionForm>
+          ) : <p className="muted">Buat proyek sebelum mencatat kebutuhan bahan.</p>}
+          <p className="muted">Tracker kesiapan ini tidak mengubah stock, HPP, atau pengeluaran.</p>
+        </article>
+        <article className="card">
+          <div className="section-heading"><div><p className="muted">Perencanaan operasional</p><h2>Kebutuhan bahan proyek</h2></div><span className="status status-info">{materialNeeds?.length ?? 0} item</span></div>
+          {materialNeeds?.length ? <div className="list">{materialNeeds.map((need) => (
+            <div className="row" key={need.id}>
+              <div><strong>{need.name}</strong><p className="muted">{need.projects?.name ?? "Proyek"}{need.quantity ? ` · ${Number(need.quantity)} ${need.unit ?? ""}` : ""}{need.target_date ? ` · target ${new Date(`${need.target_date}T00:00:00`).toLocaleDateString("id-ID")}` : ""}</p>{need.notes ? <p className="muted">{need.notes}</p> : null}</div>
+              <ActionForm action={updateMaterialNeedStatusAction} className="inline-form"><input name="needId" type="hidden" value={need.id} /><input name="projectId" type="hidden" value={need.project_id} /><select aria-label={`Status ${need.name}`} className="input" defaultValue={need.status} name="status">{materialNeedStatuses.map((status) => <option key={status} value={status}>{materialNeedStatusLabels[status]}</option>)}</select><button className="button-secondary" type="submit">Update</button></ActionForm>
+            </div>
+          ))}</div> : <p className="muted">Belum ada kebutuhan bahan operasional.</p>}
+        </article>
+      </section>
+
+      <section className="content-grid">
+        <article className="card">
           <h2>Tambah SKU bahan</h2>
-          <form action={createMaterialItemAction} className="form-stack">
-            <div className="field">
-              <label htmlFor="materialName">Fabric name</label>
-              <input
-                className="input"
-                id="materialName"
-                name="name"
-                placeholder="Lace utama, satin silk, organza"
-                required
-              />
-            </div>
-            <div className="form-grid">
-              <div className="field">
-                <label htmlFor="materialColor">Color</label>
-                <input
-                  className="input"
-                  id="materialColor"
-                  name="color"
-                  placeholder="Ivory, broken white, maroon"
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="materialSkuCode">Code</label>
-                <input
-                  className="input"
-                  id="materialSkuCode"
-                  name="skuCode"
-                  placeholder="A-120, BW-09"
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="materialWidthCm">Lebar (cm)</label>
-                <input
-                  className="input"
-                  id="materialWidthCm"
-                  min="0.01"
-                  name="widthCm"
-                  placeholder="150"
-                  required
-                  step="0.01"
-                  type="number"
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="primaryUnit">Unit utama</label>
-                <select className="select" id="primaryUnit" name="primaryUnit" required>
-                  {materialUnits.map((unit) => (
-                    <option key={unit} value={unit}>
-                      {materialUnitLabels[unit]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="field">
-              <label htmlFor="materialNotes">Catatan</label>
-              <textarea className="textarea" id="materialNotes" name="notes" />
-            </div>
-            <div className="form-actions">
-              <button className="button" type="submit">
-                Simpan SKU
-              </button>
-            </div>
-          </form>
+          <MaterialItemForm idPrefix="sku-inline" />
         </article>
 
         <article className="card">
           <h2>Catat pembelian stock</h2>
           {business.role === "owner" ? (
             items.length > 0 ? (
-              <form action={createStockPurchaseAction} className="form-stack">
-                <div className="field">
-                  <label htmlFor="materialItemId">SKU bahan</label>
-                  <select
-                    className="select"
-                    id="materialItemId"
-                    name="materialItemId"
-                    required
-                  >
-                    {items.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {formatMaterialSku({
-                          color: item.color,
-                          name: item.name,
-                          skuCode: item.sku_code,
-                          widthCm: item.width_cm,
-                        })}{" "}
-                        / {materialUnitLabels[item.primary_unit]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="form-grid">
-                  <div className="field">
-                    <label htmlFor="supplierName">Toko/supplier</label>
-                    <input className="input" id="supplierName" name="supplierName" />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="purchasedQuantity">Qty beli</label>
-                    <input
-                      className="input"
-                      id="purchasedQuantity"
-                      min="0.001"
-                      name="purchasedQuantity"
-                      required
-                      step="0.001"
-                      type="number"
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="totalCost">Total beli</label>
-                    <MoneyInput id="totalCost" name="totalCost" required />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="purchasedAt">Tanggal beli</label>
-                    <input
-                      className="input"
-                      defaultValue={new Date().toISOString().slice(0, 10)}
-                      id="purchasedAt"
-                      name="purchasedAt"
-                      required
-                      type="date"
-                    />
-                  </div>
-                </div>
-                <div className="field">
-                  <label htmlFor="purchaseNotes">Catatan</label>
-                  <textarea className="textarea" id="purchaseNotes" name="notes" />
-                </div>
-                <div className="form-actions">
-                  <button className="button" type="submit">
-                    Catat Pembelian
-                  </button>
-                </div>
-              </form>
+              <StockPurchaseForm idPrefix="purchase-inline" items={items} />
             ) : (
               <p className="muted">
                 Buat SKU bahan dulu, lalu catat pembelian stock.

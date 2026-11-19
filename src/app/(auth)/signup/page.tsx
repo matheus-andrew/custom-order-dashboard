@@ -1,4 +1,6 @@
-import Link from "next/link";
+import { PublicHeader } from "@/components/public-header";
+import { ActionForm } from "@/components/action-form";
+import Link from "@/components/app-link";
 import { signUpAction } from "../actions";
 
 type SignUpPageProps = {
@@ -12,8 +14,8 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
 
   return (
     <main className="auth-page">
-      <form className="auth-card" action={signUpAction}>
-        <p className="muted">Project Ledger</p>
+      <PublicHeader />
+      <ActionForm className="auth-card" action={signUpAction}>
         <h1>Buat akun owner</h1>
         <p>
           Mulai dengan satu bisnis Free. Staff, multi-business, dan laporan
@@ -56,7 +58,7 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
             Sudah punya akun? Masuk
           </Link>
         </div>
-      </form>
+      </ActionForm>
     </main>
   );
 }

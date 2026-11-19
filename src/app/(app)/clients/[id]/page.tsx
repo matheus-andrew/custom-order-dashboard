@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import { MeasurementProfileEditor } from "@/components/measurement-profile-editor";
 import { calculateProjectSummary } from "@/domain/project-finance";
@@ -14,7 +14,7 @@ import {
 } from "@/domain/project-status";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { formatRupiah } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/neon/server";
 
 type ClientDetailPageProps = {
   params: Promise<{
@@ -80,7 +80,7 @@ export default async function ClientDetailPage({
 }: ClientDetailPageProps) {
   const { id } = await params;
   const business = await requireCurrentBusiness();
-  const supabase = await createClient();
+  const ledger = await createClient();
 
   const [
     { data: client, error: clientError },
@@ -89,13 +89,13 @@ export default async function ClientDetailPage({
     { data: expenses, error: expensesError },
     { data: measurements, error: measurementsError },
   ] = await Promise.all([
-    supabase
+    ledger
       .from("clients")
       .select("id, name, phone, email, notes, created_at")
       .eq("business_id", business.id)
       .eq("id", id)
       .single<ClientDetail>(),
-    supabase
+    ledger
       .from("projects")
       .select(
         "id, name, project_type, status, quoted_amount, estimated_cost_amount, deadline_date",
@@ -104,17 +104,17 @@ export default async function ClientDetailPage({
       .eq("client_id", id)
       .order("created_at", { ascending: false })
       .returns<ProjectRow[]>(),
-    supabase
+    ledger
       .from("payments")
       .select("project_id, payment_type, amount")
       .eq("business_id", business.id)
       .returns<PaymentRow[]>(),
-    supabase
+    ledger
       .from("expenses")
       .select("project_id, amount")
       .eq("business_id", business.id)
       .returns<ExpenseRow[]>(),
-    supabase
+    ledger
       .from("measurement_sets")
       .select(
         "id, title, measured_at, measurements, notes, project_id, created_at, projects(name)",

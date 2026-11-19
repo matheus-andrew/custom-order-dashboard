@@ -4,6 +4,7 @@ import {
   calculateMaterialLineCost,
   calculateMultiplierPrice,
   calculateProjectHpp,
+  calculateQuotationProjectAmounts,
   calculateRemainingQuantity,
   calculateSavedProjectHpp,
   calculateTargetMarginPrice,
@@ -57,6 +58,38 @@ describe("project costing", () => {
     expect(
       calculateTargetMarginPrice({ hpp: 656_250, marginPercent: 50 }),
     ).toBe(1_312_500);
+  });
+
+  it("turns quotation lines into project estimate, suggestions, and final deal", () => {
+    expect(
+      calculateQuotationProjectAmounts({
+        costLines: [{ amount: 400_000 }],
+        finalQuotedAmount: 2_100_000,
+        materialLines: [{ lineCost: 250_000 }],
+        rentMultiplier: 2,
+        sellMultiplier: 3,
+        targetMarginPercent: 50,
+      }),
+    ).toEqual({
+      estimatedCostAmount: 650_000,
+      quotedAmount: 2_100_000,
+      rentSuggestion: 1_300_000,
+      sellSuggestion: 1_950_000,
+      targetMarginPrice: 1_300_000,
+    });
+  });
+
+  it("rejects quotation mode without any material or cost line", () => {
+    expect(() =>
+      calculateQuotationProjectAmounts({
+        costLines: [],
+        finalQuotedAmount: 1_000_000,
+        materialLines: [],
+        rentMultiplier: 2,
+        sellMultiplier: 3,
+        targetMarginPercent: 50,
+      }),
+    ).toThrow("Quotation must have at least one cost line");
   });
 
   it("blocks stock usage beyond remaining quantity", () => {

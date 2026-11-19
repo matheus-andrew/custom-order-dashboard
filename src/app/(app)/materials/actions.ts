@@ -5,11 +5,13 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { materialUnits } from "@/domain/project-costing";
 import { requireCurrentBusiness, requireOwner } from "@/lib/business-context";
-import { createClient } from "@/lib/supabase/server";
+import { parseRupiahInput } from "@/lib/format";
+import { createClient } from "@/lib/neon/server";
 
 const materialItemSchema = z.object({
   color: z.string().min(1),
   name: z.string().min(2),
+  nextStep: z.enum(["purchaseStock"]).optional(),
   notes: z.string().optional(),
   primaryUnit: z.enum(materialUnits),
   skuCode: z.string().min(1),
@@ -30,14 +32,15 @@ export async function createMaterialItemAction(formData: FormData) {
   const payload = materialItemSchema.parse({
     color: formData.get("color"),
     name: formData.get("name"),
+    nextStep: formData.get("nextStep") || undefined,
     notes: formData.get("notes"),
     primaryUnit: formData.get("primaryUnit"),
     skuCode: formData.get("skuCode"),
     widthCm: formData.get("widthCm"),
   });
-  const supabase = await createClient();
+  const ledger = await createClient();
 
-  const { error } = await supabase.from("material_items").insert({
+  const { error } = await ledger.from("material_items").insert({
     business_id: business.id,
     category: "fabric",
     color: payload.color,
@@ -49,10 +52,19 @@ export async function createMaterialItemAction(formData: FormData) {
   });
 
   if (error) {
-    redirect(`/materials?error=${encodeURIComponent(error.message)}`);
+    const target =
+      payload.nextStep === "purchaseStock"
+        ? "/materials?createSku=1"
+        : "/materials";
+    const separator = target.includes("?") ? "&" : "?";
+    redirect(`${target}${separator}error=${encodeURIComponent(error.message)}`);
   }
 
   revalidatePath("/materials");
+  if (payload.nextStep === "purchaseStock") {
+    redirect("/materials?purchaseStock=1");
+  }
+
   redirect("/materials");
 }
 
@@ -65,11 +77,11 @@ export async function createStockPurchaseAction(formData: FormData) {
     purchasedAt: formData.get("purchasedAt"),
     purchasedQuantity: formData.get("purchasedQuantity"),
     supplierName: formData.get("supplierName"),
-    totalCost: formData.get("totalCost"),
+    totalCost: parseRupiahInput(formData.get("totalCost")),
   });
-  const supabase = await createClient();
+  const ledger = await createClient();
 
-  const { error } = await supabase.rpc("record_material_stock_purchase", {
+  const { error } = await ledger.rpc("record_material_stock_purchase", {
     target_material_item_id: payload.materialItemId,
     target_notes: payload.notes || null,
     target_purchased_at: payload.purchasedAt,
@@ -79,7 +91,9 @@ export async function createStockPurchaseAction(formData: FormData) {
   });
 
   if (error) {
-    redirect(`/materials?error=${encodeURIComponent(error.message)}`);
+    redirect(
+      `/materials?purchaseStock=1&error=${encodeURIComponent(error.message)}`,
+    );
   }
 
   revalidatePath("/materials");

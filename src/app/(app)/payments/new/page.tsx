@@ -1,3 +1,4 @@
+import { ActionForm } from "@/components/action-form";
 import {
   paymentTypeLabels,
   paymentTypes,
@@ -5,7 +6,7 @@ import {
 } from "@/domain/transaction-types";
 import { MoneyInput } from "@/components/money-input";
 import { requireCurrentBusiness } from "@/lib/business-context";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/neon/server";
 import { createPaymentAction } from "../actions";
 
 type ProjectOption = {
@@ -27,11 +28,12 @@ export default async function NewPaymentPage({
 }: NewPaymentPageProps) {
   const params = await searchParams;
   const business = await requireCurrentBusiness();
-  const supabase = await createClient();
-  const { data: projects, error } = await supabase
+  const ledger = await createClient();
+  const { data: projects, error } = await ledger
     .from("projects")
     .select("id, name, clients(name)")
     .eq("business_id", business.id)
+    .eq("financial_tracking_enabled", true)
     .order("created_at", { ascending: false })
     .returns<ProjectOption[]>();
 
@@ -48,7 +50,7 @@ export default async function NewPaymentPage({
         </div>
       </header>
 
-      <form className="card form-grid" action={createPaymentAction}>
+      <ActionForm className="card form-grid" action={createPaymentAction}>
         <input name="returnTo" type="hidden" value={params.returnTo ?? ""} />
 
         {params.error ? (
@@ -131,7 +133,7 @@ export default async function NewPaymentPage({
             Simpan Pembayaran
           </button>
         </div>
-      </form>
+      </ActionForm>
     </>
   );
 }

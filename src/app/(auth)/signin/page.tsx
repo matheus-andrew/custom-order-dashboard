@@ -1,9 +1,12 @@
-import Link from "next/link";
+import { PublicHeader } from "@/components/public-header";
+import { ActionForm } from "@/components/action-form";
+import Link from "@/components/app-link";
 import { signInAction } from "../actions";
 
 type SignInPageProps = {
   searchParams: Promise<{
     error?: string;
+    deletion?: string;
   }>;
 };
 
@@ -12,9 +15,9 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
 
   return (
     <main className="auth-page">
-      <form className="auth-card" action={signInAction}>
-        <p className="muted">Project Ledger</p>
-        <h1>Masuk ke dasbor</h1>
+      <PublicHeader />
+      <ActionForm className="auth-card" action={signInAction}>
+        <h1>Masuk ke Project Ledger</h1>
         <p>
           Lanjutkan pencatatan proyek, pembayaran, pengeluaran, dan sisa tagihan
           atelier kamu.
@@ -23,6 +26,12 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
         {params.error ? (
           <p className="status status-danger">{params.error}</p>
         ) : null}
+        {params.deletion === "done" && (
+          <p className="status status-success" role="status">Akun berhasil dihapus.</p>
+        )}
+        {params.deletion === "pending" && (
+          <p className="status status-warning" role="status">Penghapusan akun sedang diproses.</p>
+        )}
 
         <div className="field">
           <label htmlFor="email">Email</label>
@@ -55,8 +64,11 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
           <Link className="muted" href="/signup">
             Belum punya akun? Buat akun
           </Link>
+          <Link className="muted" href="/reset-password">
+            Lupa password?
+          </Link>
         </div>
-      </form>
+      </ActionForm>
     </main>
   );
 }

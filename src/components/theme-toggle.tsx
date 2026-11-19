@@ -34,7 +34,7 @@ function subscribeToThemeUpdates(callback: () => void) {
   };
 }
 
-export function ThemeToggle() {
+export function ThemeToggle({ compact = false }: { compact?: boolean }) {
   const theme = useSyncExternalStore(
     subscribeToThemeUpdates,
     getStoredTheme,
@@ -54,12 +54,12 @@ export function ThemeToggle() {
   return (
     <button
       aria-label={`Ganti ke mode ${theme === "dark" ? "terang" : "gelap"}`}
-      className="theme-toggle"
+      className={`theme-toggle ${compact ? "theme-toggle-compact" : ""}`}
       onClick={toggleTheme}
       type="button"
     >
       {theme === "dark" ? <Sun aria-hidden size={20} /> : <Moon aria-hidden size={20} />}
-      <span>{theme === "dark" ? "Light" : "Dark"}</span>
+      {compact ? null : <span>{theme === "dark" ? "Light" : "Dark"}</span>}
     </button>
   );
 }

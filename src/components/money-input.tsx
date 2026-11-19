@@ -35,32 +35,20 @@ export function MoneyInput({
       : digitsOnly(String(defaultValue));
 
   return (
-    <>
-      <input
-        defaultValue={initialDigits}
-        name={name}
-        type="hidden"
-        data-money-hidden={id}
-      />
-      <input
-        className="input"
-        defaultValue={formatRupiahInput(initialDigits)}
-        id={id}
-        inputMode="numeric"
-        onInput={(event) => {
-          const input = event.currentTarget;
-          const hiddenInput = input.form?.elements.namedItem(name);
+    <input
+      className="input"
+      defaultValue={formatRupiahInput(initialDigits)}
+      id={id}
+      inputMode="numeric"
+      name={name}
+      onInput={(event) => {
+        const input = event.currentTarget;
 
-          input.value = formatRupiahInput(input.value);
-
-          if (hiddenInput instanceof HTMLInputElement) {
-            hiddenInput.value = digitsOnly(input.value);
-          }
-        }}
-        placeholder={placeholder}
-        required={required}
-        type="text"
-      />
-    </>
+        input.value = formatRupiahInput(input.value);
+      }}
+      placeholder={placeholder}
+      required={required}
+      type="text"
+    />
   );
 }

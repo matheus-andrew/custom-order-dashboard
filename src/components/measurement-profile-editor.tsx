@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionForm } from "@/components/action-form";
 import { useMemo, useState } from "react";
 import { createMeasurementSetAction } from "@/app/(app)/atelier/actions";
 import { defaultMeasurementFields } from "@/domain/measurements";
@@ -75,7 +76,7 @@ export function MeasurementProfileEditor({
         </div>
       </div>
 
-      <form action={createMeasurementSetAction} className="form-stack">
+      <ActionForm action={createMeasurementSetAction} className="form-stack">
         <input name="clientId" type="hidden" value={clientId} />
         <input name="returnTo" type="hidden" value={`/clients/${clientId}`} />
         <input
@@ -129,7 +130,7 @@ export function MeasurementProfileEditor({
             </button>
           </div>
         ) : null}
-      </form>
+      </ActionForm>
 
       {isHistoryOpen ? (
         <div className="modal-backdrop" role="presentation">

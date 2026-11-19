@@ -1,3 +1,4 @@
+import { ActionForm } from "@/components/action-form";
 import { notFound } from "next/navigation";
 import {
   expenseCategories,
@@ -6,7 +7,7 @@ import {
 } from "@/domain/transaction-types";
 import { MoneyInput } from "@/components/money-input";
 import { requireCurrentBusiness } from "@/lib/business-context";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/neon/server";
 import { updateExpenseAction } from "../../actions";
 
 type EditExpensePageProps = {
@@ -36,20 +37,21 @@ export default async function EditExpensePage({
 }: EditExpensePageProps) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const business = await requireCurrentBusiness();
-  const supabase = await createClient();
+  const ledger = await createClient();
 
   const [{ data: expense, error: expenseError }, { data: projects, error: projectsError }] =
     await Promise.all([
-      supabase
+      ledger
         .from("expenses")
         .select("id, project_id, category, amount, paid_to, spent_at, notes")
         .eq("business_id", business.id)
         .eq("id", id)
         .single<ExpenseEditRow>(),
-      supabase
+      ledger
         .from("projects")
         .select("id, name, clients(name)")
         .eq("business_id", business.id)
+        .eq("financial_tracking_enabled", true)
         .order("created_at", { ascending: false })
         .returns<ProjectOption[]>(),
     ]);
@@ -72,7 +74,7 @@ export default async function EditExpensePage({
         </div>
       </header>
 
-      <form className="card form-grid" action={updateExpenseAction}>
+      <ActionForm className="card form-grid" action={updateExpenseAction}>
         <input name="expenseId" type="hidden" value={expense.id} />
 
         {query.error ? (
@@ -160,7 +162,7 @@ export default async function EditExpensePage({
             Simpan Pengeluaran
           </button>
         </div>
-      </form>
+      </ActionForm>
     </>
   );
 }

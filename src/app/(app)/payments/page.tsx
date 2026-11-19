@@ -4,8 +4,8 @@ import {
 } from "@/domain/transaction-types";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { formatRupiah } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
-import Link from "next/link";
+import { createClient } from "@/lib/neon/server";
+import Link from "@/components/app-link";
 
 type PaymentRow = {
   amount: number;
@@ -18,8 +18,8 @@ type PaymentRow = {
 
 export default async function PaymentsPage() {
   const business = await requireCurrentBusiness();
-  const supabase = await createClient();
-  const { data: payments, error } = await supabase
+  const ledger = await createClient();
+  const { data: payments, error } = await ledger
     .from("payments")
     .select("id, payment_type, amount, payment_method, paid_at, projects(name)")
     .eq("business_id", business.id)

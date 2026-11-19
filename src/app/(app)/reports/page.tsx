@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/app-link";
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -10,7 +10,7 @@ import { buildBusinessReport } from "@/domain/business-reports";
 import { projectStatusLabels, type ProjectStatus } from "@/domain/project-status";
 import { requireCurrentBusiness, requireOwner } from "@/lib/business-context";
 import { formatPercent, formatRupiah } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/neon/server";
 
 type ProjectRow = {
   clients: { name: string } | null;
@@ -57,26 +57,27 @@ export default async function ReportsPage() {
   const business = await requireCurrentBusiness();
   requireOwner(business);
 
-  const supabase = await createClient();
+  const ledger = await createClient();
   const [
     { data: projects, error: projectsError },
     { data: payments, error: paymentsError },
     { data: expenses, error: expensesError },
   ] = await Promise.all([
-    supabase
+    ledger
       .from("projects")
       .select(
         "id, name, status, quoted_amount, estimated_cost_amount, deadline_date, clients(name)",
       )
       .eq("business_id", business.id)
+      .eq("financial_tracking_enabled", true)
       .order("created_at", { ascending: false })
       .returns<ProjectRow[]>(),
-    supabase
+    ledger
       .from("payments")
       .select("project_id, payment_type, amount, paid_at")
       .eq("business_id", business.id)
       .returns<PaymentRow[]>(),
-    supabase
+    ledger
       .from("expenses")
       .select("project_id, amount, spent_at")
       .eq("business_id", business.id)
@@ -88,7 +89,7 @@ export default async function ReportsPage() {
     throw new Error(firstError.message);
   }
 
-  const { data: projectCostings, error: projectCostingsError } = await supabase
+  const { data: projectCostings, error: projectCostingsError } = await ledger
     .from("project_costings")
     .select("id, project_id")
     .eq("business_id", business.id)
@@ -105,7 +106,7 @@ export default async function ReportsPage() {
   const costingIds = [...costingProjectById.keys()];
   const { data: savedMaterialLines, error: savedMaterialLinesError } =
     costingIds.length > 0
-      ? await supabase
+      ? await ledger
           .from("project_costing_material_lines")
           .select("costing_id, line_cost, saved_at")
           .eq("business_id", business.id)

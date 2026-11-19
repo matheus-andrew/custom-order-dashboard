@@ -1,16 +1,34 @@
+import { ActionForm } from "@/components/action-form";
 import {
   projectStatusLabels,
   projectStatuses,
   type ProjectStatus,
 } from "@/domain/project-status";
-import { MoneyInput } from "@/components/money-input";
+import {
+  ProjectQuotationEstimator,
+  type QuotationMaterialOption,
+} from "@/components/project-quotation-estimator";
+import type { MaterialUnit } from "@/domain/project-costing";
 import { requireCurrentBusiness } from "@/lib/business-context";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/neon/server";
 import { createProjectAction } from "../actions";
 
 type ClientOption = {
   id: string;
   name: string;
+};
+
+type StockBalanceOptionRow = {
+  average_unit_cost: number;
+  available_quantity: number;
+  material_item_id: string;
+  material_items: {
+    color: string | null;
+    name: string;
+    sku_code: string | null;
+    width_cm: number | null;
+  } | null;
+  unit: MaterialUnit;
 };
 
 type NewProjectPageProps = {
@@ -22,17 +40,45 @@ export default async function NewProjectPage({
 }: NewProjectPageProps) {
   const params = await searchParams;
   const business = await requireCurrentBusiness();
-  const supabase = await createClient();
-  const { data: clients, error } = await supabase
-    .from("clients")
-    .select("id, name")
-    .eq("business_id", business.id)
-    .order("name", { ascending: true })
-    .returns<ClientOption[]>();
+  const ledger = await createClient();
+  const [
+    { data: clients, error: clientsError },
+    { data: stockBalances, error: stockBalancesError },
+  ] = await Promise.all([
+    ledger
+      .from("clients")
+      .select("id, name")
+      .eq("business_id", business.id)
+      .order("name", { ascending: true })
+      .returns<ClientOption[]>(),
+    ledger
+      .from("material_stock_balances")
+      .select(
+        "material_item_id, unit, available_quantity, average_unit_cost, material_items!material_stock_balances_material_item_id_fkey(name, color, sku_code, width_cm)",
+      )
+      .eq("business_id", business.id)
+      .order("updated_at", { ascending: false })
+      .returns<StockBalanceOptionRow[]>(),
+  ]);
 
-  if (error) {
-    throw new Error(error.message);
+  const firstError = clientsError ?? stockBalancesError;
+
+  if (firstError) {
+    throw new Error(firstError.message);
   }
+
+  const stockOptions: QuotationMaterialOption[] = (stockBalances ?? [])
+    .filter((balance) => balance.material_items)
+    .map((balance) => ({
+      averageUnitCost: Number(balance.average_unit_cost),
+      availableQuantity: Number(balance.available_quantity),
+      color: balance.material_items?.color ?? null,
+      materialItemId: balance.material_item_id,
+      name: balance.material_items?.name ?? "Bahan",
+      skuCode: balance.material_items?.sku_code ?? null,
+      unit: balance.unit,
+      widthCm: balance.material_items?.width_cm ?? null,
+    }));
 
   return (
     <>
@@ -43,7 +89,7 @@ export default async function NewProjectPage({
         </div>
       </header>
 
-      <form className="card form-grid" action={createProjectAction}>
+      <ActionForm className="card form-grid" action={createProjectAction}>
         {params.error ? (
           <p className="status status-danger field-full">{params.error}</p>
         ) : null}
@@ -52,7 +98,7 @@ export default async function NewProjectPage({
           <label htmlFor="clientId">Klien</label>
           <select className="select" id="clientId" name="clientId" required>
             <option value="">Pilih klien</option>
-            {clients.map((client) => (
+            {(clients ?? []).map((client) => (
               <option key={client.id} value={client.id}>
                 {client.name}
               </option>
@@ -98,23 +144,10 @@ export default async function NewProjectPage({
           </select>
         </div>
 
-        <div className="field">
-          <label htmlFor="quotedAmount">Harga deal</label>
-          <MoneyInput
-            id="quotedAmount"
-            name="quotedAmount"
-            required
-          />
-        </div>
-
-        <div className="field">
-          <label htmlFor="estimatedCostAmount">Estimasi biaya</label>
-          <MoneyInput
-            id="estimatedCostAmount"
-            name="estimatedCostAmount"
-            required
-          />
-        </div>
+        <ProjectQuotationEstimator
+          idPrefix="new-project"
+          stockOptions={stockOptions}
+        />
 
         <div className="field">
           <label htmlFor="deadlineDate">Deadline</label>
@@ -132,16 +165,20 @@ export default async function NewProjectPage({
         </div>
 
         <div className="form-actions field-full">
-          <button className="button" disabled={clients.length === 0} type="submit">
+          <button
+            className="button"
+            disabled={(clients ?? []).length === 0}
+            type="submit"
+          >
             Simpan Proyek
           </button>
-          {clients.length === 0 ? (
+          {(clients ?? []).length === 0 ? (
             <p className="muted">
               Buat klien dulu sebelum membuat proyek pertama.
             </p>
           ) : null}
         </div>
-      </form>
+      </ActionForm>
     </>
   );
 }

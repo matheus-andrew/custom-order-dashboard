@@ -10,14 +10,8 @@ import {
 } from "@/domain/project-status";
 import { requireCurrentBusiness, requireOwner } from "@/lib/business-context";
 import { formatRupiah } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
-import Link from "next/link";
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  CircleDollarSign,
-  WalletCards,
-} from "lucide-react";
+import { createClient } from "@/lib/neon/server";
+import { CashDashboard } from "@/components/dashboard/cash-dashboard";
 
 type ProjectRow = {
   clients: { name: string } | null;
@@ -61,27 +55,32 @@ function isSameMonth(dateValue: string, now = new Date()) {
   );
 }
 
+function getMonthKey(date: Date) {
+  return `${date.getFullYear()}-${date.getMonth()}`;
+}
+
 export default async function DashboardPage() {
   const business = await requireCurrentBusiness();
   requireOwner(business);
 
-  const supabase = await createClient();
+  const ledger = await createClient();
   const [{ data: projects, error: projectsError }, { data: payments, error: paymentsError }, { data: expenses, error: expensesError }] =
     await Promise.all([
-      supabase
+      ledger
         .from("projects")
         .select(
           "id, name, status, quoted_amount, estimated_cost_amount, deadline_date, clients(name)",
         )
         .eq("business_id", business.id)
+        .eq("financial_tracking_enabled", true)
         .order("deadline_date", { ascending: true })
         .returns<ProjectRow[]>(),
-      supabase
+      ledger
         .from("payments")
         .select("project_id, payment_type, amount, paid_at")
         .eq("business_id", business.id)
         .returns<PaymentRow[]>(),
-      supabase
+      ledger
         .from("expenses")
         .select("project_id, amount, spent_at")
         .eq("business_id", business.id)
@@ -96,7 +95,7 @@ export default async function DashboardPage() {
   const projectRows = projects ?? [];
   const paymentRows = payments ?? [];
   const expenseRows = expenses ?? [];
-  const { data: projectCostings, error: projectCostingsError } = await supabase
+  const { data: projectCostings, error: projectCostingsError } = await ledger
     .from("project_costings")
     .select("id, project_id")
     .eq("business_id", business.id)
@@ -113,7 +112,7 @@ export default async function DashboardPage() {
   const costingIds = [...costingProjectById.keys()];
   const { data: savedMaterialLines, error: savedMaterialLinesError } =
     costingIds.length > 0
-      ? await supabase
+      ? await ledger
           .from("project_costing_material_lines")
           .select("costing_id, line_cost, saved_at")
           .eq("business_id", business.id)
@@ -182,43 +181,79 @@ export default async function DashboardPage() {
     .filter((expense) => isSameMonth(expense.spent_at))
     .reduce((total, expense) => total + Number(expense.amount), 0);
 
+  const activeReceivables = activeSummaries.reduce(
+    (total, item) => total + Math.max(item.summary.balanceDue, 0),
+    0,
+  );
+  const cashPositionActive = activeSummaries.reduce(
+    (total, item) => total + item.summary.cashPositionNow,
+    0,
+  );
+  const completedProfit = summaries
+    .filter(({ project }) => project.status === "completed")
+    .reduce((total, item) => total + item.summary.actualProfitIfFullyPaid, 0);
+  const estimatedNetPosition = cashPositionActive + activeReceivables;
+
+  const monthlySeries = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date();
+    date.setDate(1);
+    date.setMonth(date.getMonth() - (5 - index));
+
+    return {
+      inflow: 0,
+      label: date.toLocaleDateString("id-ID", { month: "short" }),
+      outflow: 0,
+      key: getMonthKey(date),
+    };
+  });
+  const monthlySeriesByKey = new Map(
+    monthlySeries.map((point) => [point.key, point]),
+  );
+
+  paymentRows.forEach((payment) => {
+    const point = monthlySeriesByKey.get(getMonthKey(new Date(payment.paid_at)));
+    if (!point) {
+      return;
+    }
+
+    if (payment.payment_type === "refund") {
+      point.outflow += Number(payment.amount);
+    } else {
+      point.inflow += Number(payment.amount);
+    }
+  });
+
+  projectExpenseRows.forEach((expense) => {
+    const point = monthlySeriesByKey.get(getMonthKey(new Date(expense.spent_at)));
+    if (point) {
+      point.outflow += Number(expense.amount);
+    }
+  });
+
   const metrics = [
     {
-      color: "violet",
       detail: "Termasuk deposit, progress, final, adjustment, dikurangi refund",
-      icon: ArrowUpRight,
       label: "Uang diterima bulan ini",
+      tone: "green" as const,
       value: formatRupiah(moneyReceivedThisMonth),
     },
     {
-      color: "red",
       detail: "Sisa tagihan dari proyek yang masih aktif",
-      icon: CircleDollarSign,
       label: "Sisa tagihan aktif",
-      value: formatRupiah(
-        activeSummaries.reduce(
-          (total, item) => total + Math.max(item.summary.balanceDue, 0),
-          0,
-        ),
-      ),
+      tone: "violet" as const,
+      value: formatRupiah(activeReceivables),
     },
     {
-      color: "blue",
       detail: "Bahan, worker, vendor, transport, packaging, revisi",
-      icon: ArrowDownRight,
       label: "Pengeluaran bulan ini",
+      tone: "red" as const,
       value: formatRupiah(expensesThisMonth),
     },
     {
-      color: "green",
       detail: "Berdasarkan proyek berstatus selesai",
-      icon: WalletCards,
       label: "Laba proyek selesai",
-      value: formatRupiah(
-        summaries
-          .filter(({ project }) => project.status === "completed")
-          .reduce((total, item) => total + item.summary.actualProfitIfFullyPaid, 0),
-      ),
+      tone: "blue" as const,
+      value: formatRupiah(completedProfit),
     },
   ];
 
@@ -234,111 +269,74 @@ export default async function DashboardPage() {
   const overspentProjectCount = summaries.filter(
     ({ health }) => health === "overspent",
   ).length;
+  const attentionItems = [
+    ...(overdueProjectCount > 0
+      ? [
+          {
+            detail: "Ada project aktif yang melewati deadline.",
+            href: "/projects",
+            label: "Lewat deadline",
+            tone: "red" as const,
+            value: String(overdueProjectCount),
+          },
+        ]
+      : []),
+    ...(needsCollectionProjectCount > 0
+      ? [
+          {
+            detail: "Sisa tagihan aktif perlu ditagih sebelum delivery.",
+            href: "/projects",
+            label: "Perlu ditagih",
+            tone: "yellow" as const,
+            value: String(needsCollectionProjectCount),
+          },
+        ]
+      : []),
+    ...(overspentProjectCount > 0
+      ? [
+          {
+            detail: "Biaya tercatat melewati harga deal project.",
+            href: "/projects",
+            label: "Biaya melewati harga",
+            tone: "red" as const,
+            value: String(overspentProjectCount),
+          },
+        ]
+      : []),
+    ...(dueSoon.length > 0
+      ? [
+          {
+            detail: `${dueSoon[0].project.name} - ${projectHealthLabels[dueSoon[0].health]}`,
+            href: `/projects/${dueSoon[0].project.id}`,
+            label: "Deadline terdekat",
+            tone: projectHealthTones[dueSoon[0].health] === "danger" ? ("red" as const) : ("blue" as const),
+            value: dueSoon[0].project.deadline_date
+              ? new Date(dueSoon[0].project.deadline_date).toLocaleDateString(
+                  "id-ID",
+                )
+              : "-",
+          },
+        ]
+      : []),
+  ];
 
   return (
-    <>
-      <header className="page-header">
-        <div>
-          <p className="page-kicker">{business.name} / owner dashboard</p>
-          <h1>Dasbor cashflow proyek</h1>
-        </div>
-        <Link className="button" href="/projects/new">
-          Proyek Baru
-        </Link>
-      </header>
-
-      <section className="kpi-grid" aria-label="Ringkasan finansial">
-        {metrics.map((metric) => (
-          <article
-            className={`kpi-card kpi-card-${metric.color}`}
-            key={metric.label}
-          >
-            <span className="kpi-icon">
-              <metric.icon aria-hidden size={28} />
-            </span>
-            <div className="kpi-label">{metric.label}</div>
-            <div className="kpi-value">{metric.value}</div>
-            <p className="muted">{metric.detail}</p>
-          </article>
-        ))}
-      </section>
-
-      <section className="content-grid">
-        <article className="card">
-          <h2>Deadline terdekat</h2>
-          {dueSoon.length > 0 ? (
-            <div className="list">
-              {dueSoon.map(({ health, project }) => (
-                <div className="row" key={project.id}>
-                  <div>
-                    <strong>{project.name}</strong>
-                    <p className="muted">
-                      {project.clients?.name ?? "Tanpa nama klien"} -{" "}
-                      {project.deadline_date
-                        ? new Date(project.deadline_date).toLocaleDateString(
-                            "id-ID",
-                          )
-                        : ""}
-                    </p>
-                  </div>
-                  <span
-                    className={`status status-${projectHealthTones[health]}`}
-                  >
-                    {projectHealthLabels[health]}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="muted">Belum ada proyek aktif dengan deadline.</p>
-          )}
-        </article>
-
-        <article className="card">
-          <h2>Kesehatan cashflow</h2>
-          <div className="finance-stack">
-            <div className="finance-tile finance-tile-blue">
-              <p>Proyek aktif</p>
-              <strong>{activeSummaries.length}</strong>
-            </div>
-            <div className="finance-tile finance-tile-red">
-              <p>Lewat deadline</p>
-              <strong>{overdueProjectCount}</strong>
-            </div>
-            <div className="finance-tile finance-tile-red">
-              <p>Biaya melewati harga</p>
-              <strong>{overspentProjectCount}</strong>
-            </div>
-            <div className="finance-tile finance-tile-blue">
-              <p>Perlu ditagih</p>
-              <strong>{needsCollectionProjectCount}</strong>
-            </div>
-            <div className="finance-tile finance-tile-green">
-              <p>Cash position aktif</p>
-              <strong>
-                {formatRupiah(
-                  activeSummaries.reduce(
-                    (total, item) => total + item.summary.cashPositionNow,
-                    0,
-                  ),
-                )}
-              </strong>
-            </div>
-            <div className="finance-tile finance-tile-red">
-              <p>Nominal perlu ditagih</p>
-              <strong>
-                {formatRupiah(
-                  activeSummaries.reduce(
-                    (total, item) =>
-                      total + Math.max(item.summary.balanceDue, 0),
-                    0,
-                  ),
-                )}
-              </strong>
-            </div>
-          </div>
-        </article>
-      </section>
-    </>
+    <CashDashboard
+      activeProjectCount={activeSummaries.length}
+      attentionItems={attentionItems}
+      cashPositionActive={formatRupiah(cashPositionActive)}
+      completedProfit={formatRupiah(completedProfit)}
+      estimatedNetPosition={formatRupiah(estimatedNetPosition)}
+      expensesThisMonth={formatRupiah(expensesThisMonth)}
+      metrics={metrics}
+      monthlySeries={monthlySeries.map(({ inflow, label, outflow }) => ({
+        inflow,
+        label,
+        outflow,
+      }))}
+      receivedThisMonth={formatRupiah(moneyReceivedThisMonth)}
+      taxBasis={formatRupiah(moneyReceivedThisMonth - expensesThisMonth)}
+      totalReceivables={formatRupiah(activeReceivables)}
+    />
   );
 }

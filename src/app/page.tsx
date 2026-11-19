@@ -1,24 +1,18 @@
-import Link from "next/link";
+import { PublicHeader } from "@/components/public-header";
+import Link from "@/components/app-link";
 
 export default function HomePage() {
   return (
     <main className="marketing-page">
-      <nav className="marketing-nav" aria-label="Navigasi utama">
-        <strong>Project Ledger</strong>
-        <div className="button-row">
-          <Link className="button-secondary" href="/signin">
-            Masuk
-          </Link>
-          <Link className="button" href="/signup">
-            Mulai
-          </Link>
-        </div>
-      </nav>
+      <PublicHeader>
+        <Link className="button-secondary" href="/signin">Masuk</Link>
+        <Link className="button" href="/signup">Mulai</Link>
+      </PublicHeader>
 
       <section className="marketing-hero">
         <h1>
-          Profit tiap <span className="highlight-violet">order custom</span>{" "}
-          terlihat sebelum uangnya <span className="highlight-mint">habis</span>.
+          Profit tiap <span>order custom</span>{" "}
+          terlihat sebelum uangnya habis.
         </h1>
         <p>
           Project Ledger membantu fashion designer, tailor, dan atelier mencatat

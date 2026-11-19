@@ -1,8 +1,9 @@
-import Link from "next/link";
+import { PicSelect } from "@/components/pic-select";
+import { readPicOptions } from "@/lib/pic-options";
+import { ActionForm } from "@/components/action-form";
+import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import {
-  addCostingCostLineAction,
-  addCostingMaterialLineAction,
   deleteProjectCostLineAction,
   deleteProjectMaterialLineAction,
   saveProjectCostLineAction,
@@ -11,15 +12,15 @@ import {
 } from "@/app/(app)/costing/actions";
 import {
   createDefaultProjectTasksAction,
-  createTimelineEntryAction,
-  updateProjectTaskStatusAction,
   updateTimelineEntryStatusAction,
 } from "@/app/(app)/atelier/actions";
+import { createProjectQualityCheckAction, updateAtelierProjectDetailsAction, updateAtelierProjectStatusAction, updateCalendarTaskDetailsAction, updateDecisionStatusAction, updateMaterialNeedStatusAction, updateProjectQualityCheckAction } from "@/app/(app)/workspace/actions";
+import { createCalendarAgendaAction } from "@/app/(app)/workspace/actions";
 import { MoneyInput } from "@/components/money-input";
+import { PendingSubmitButton } from "@/components/pending-submit-button";
+import { ProjectCostingErrorDialog } from "@/components/project-costing-error-dialog";
 import {
   calculateChecklistProgress,
-  projectTaskStatusLabels,
-  projectTaskStatuses,
   timelineEntryStatusLabels,
   timelineEntryStatuses,
   timelineEntryTypeLabels,
@@ -28,6 +29,7 @@ import {
   type TimelineEntryStatus,
   type TimelineEntryType,
 } from "@/domain/atelier-workflow";
+import { atelierDecisionStatusLabels, atelierDecisionStatuses, atelierProjectStatuses, atelierProjectTypes, atelierStatusFromTaskStatus, atelierTaskStatuses, atelierWorkflows, materialNeedStatusLabels, materialNeedStatuses, projectQualityStatusLabels, projectQualityStatuses, toCalendarDateKey, type AtelierDecisionStatus, type AtelierTaskStatus, type MaterialNeedStatus, type ProjectQualityStatus } from "@/domain/atelier-production";
 import {
   defaultMeasurementFields,
 } from "@/domain/measurements";
@@ -37,7 +39,6 @@ import {
   calculateProjectHpp,
   calculateTargetMarginPrice,
   costingLineStatusLabels,
-  defaultCostLineLabels,
   materialUnitLabels,
   type CostingLineStatus,
   type MaterialUnit,
@@ -52,22 +53,30 @@ import {
 import { projectStatusLabels, type ProjectStatus } from "@/domain/project-status";
 import {
   expenseCategoryLabels,
-  expenseCategories,
   type ExpenseCategory,
   paymentTypeLabels,
   type PaymentType,
 } from "@/domain/transaction-types";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { formatPercent, formatRupiah } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/neon/server";
 
 type ProjectDetailPageProps = {
   params: Promise<{
     id: string;
   }>;
+  searchParams: Promise<{
+    costingError?: string;
+  }>;
 };
 
 type ProjectDetail = {
+  atelier_group: string | null;
+  atelier_owner: string | null;
+  atelier_stage: string | null;
+  atelier_status: string | null;
+  atelier_type: string | null;
+  atelier_workflow: string | null;
   clients: {
     id: string;
     email: string | null;
@@ -76,6 +85,7 @@ type ProjectDetail = {
   } | null;
   deadline_date: string | null;
   estimated_cost_amount: number;
+  financial_tracking_enabled: boolean;
   id: string;
   name: string;
   notes: string | null;
@@ -112,39 +122,47 @@ type MeasurementSetRow = {
 };
 
 type TimelineEntryRow = {
+  assigned_role: string | null;
   completed_at: string | null;
   entry_type: TimelineEntryType;
   id: string;
   notes: string | null;
+  is_tentative: boolean;
+  scheduled_time: string | null;
   scheduled_at: string | null;
   status: TimelineEntryStatus;
+  title: string | null;
+  timezone: string;
 };
 
 type ProjectTaskRow = {
+  assigned_role: string | null;
+  atelier_status: AtelierTaskStatus | null;
   completed_at: string | null;
   due_date: string | null;
   id: string;
+  is_tentative: boolean;
   notes: string | null;
+  scheduled_dates: Array<string | Date>;
   sort_order: number;
+  start_date: string | null;
   status: ProjectTaskStatus;
   title: string;
+  work_category: string | null;
+  work_subline: string | null;
 };
 
-type StockBalanceOptionRow = {
-  average_unit_cost: number;
-  available_quantity: number;
+type ProjectDecisionRow = {
+  assigned_to: string | null;
   id: string;
-  material_item_id: string;
-  material_items: {
-    color: string | null;
-    name: string;
-    primary_unit: MaterialUnit;
-    sku_code: string | null;
-    width_cm: number | null;
-  } | null;
-  total_value: number;
-  unit: MaterialUnit;
+  notes: string | null;
+  reviewer_region: string | null;
+  status: AtelierDecisionStatus;
+  target_date: string | null;
+  title: string;
 };
+type ProjectMaterialNeedRow = { id: string; name: string; notes: string | null; quantity: number | null; status: MaterialNeedStatus; target_date: string | null; unit: string | null };
+type ProjectQualityCheckRow = { id: string; notes: string | null; sort_order: number; status: ProjectQualityStatus; title: string };
 
 type ProjectCostingRow = {
   id: string;
@@ -162,6 +180,7 @@ type CostingMaterialLineRow = {
   description: string | null;
   id: string;
   line_cost: number;
+  manual_material_name: string | null;
   material_item_id: string | null;
   material_items: {
     color: string | null;
@@ -213,15 +232,16 @@ function formatSavedAt(date: string) {
 
 export default async function ProjectDetailPage({
   params,
+  searchParams,
 }: ProjectDetailPageProps) {
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const business = await requireCurrentBusiness();
-  const supabase = await createClient();
+  const ledger = await createClient();
 
-  const { data: project, error: projectError } = await supabase
+  const { data: project, error: projectError } = await ledger
     .from("projects")
     .select(
-      "id, name, project_type, status, quoted_amount, estimated_cost_amount, deadline_date, notes, clients(id, name, phone, email)",
+      "id, name, project_type, status, quoted_amount, estimated_cost_amount, deadline_date, notes, clients(id, name, phone, email), financial_tracking_enabled, atelier_type, atelier_group, atelier_stage, atelier_owner, atelier_workflow, atelier_status",
     )
     .eq("business_id", business.id)
     .eq("id", id)
@@ -235,10 +255,9 @@ export default async function ProjectDetailPage({
     notFound();
   }
 
-  const { data: ensuredCostingId, error: ensureCostingError } = await supabase.rpc(
-    "ensure_project_costing",
-    { target_project_id: id },
-  );
+  const { data: ensuredCostingId, error: ensureCostingError } = project.financial_tracking_enabled
+    ? await ledger.rpc("ensure_project_costing", { target_project_id: id })
+    : { data: null, error: null };
 
   if (ensureCostingError) {
     throw new Error(ensureCostingError.message);
@@ -250,63 +269,73 @@ export default async function ProjectDetailPage({
     { data: measurements, error: measurementsError },
     { data: timelineEntries, error: timelineError },
     { data: projectTasks, error: tasksError },
-    { data: stockBalances, error: stockBalancesError },
+    { data: projectDecisions, error: decisionsError },
+    { data: projectMaterialNeeds, error: materialNeedsError },
+    { data: projectQualityChecks, error: qualityChecksError },
     { data: projectCosting, error: costingError },
+    picOptions,
   ] = await Promise.all([
-    supabase
-      .from("payments")
-      .select("id, payment_type, amount, payment_method, paid_at, notes")
-      .eq("business_id", business.id)
-      .eq("project_id", id)
-      .order("paid_at", { ascending: false })
-      .returns<PaymentRow[]>(),
-    supabase
-      .from("expenses")
-      .select("id, category, amount, paid_to, spent_at, notes")
-      .eq("business_id", business.id)
-      .eq("project_id", id)
-      .order("spent_at", { ascending: false })
-      .returns<ExpenseRow[]>(),
-    supabase
-      .from("measurement_sets")
-      .select("id, title, measured_at, measurements, notes, created_at")
-      .eq("business_id", business.id)
-      .eq("client_id", project.clients?.id ?? "")
-      .is("project_id", null)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .returns<MeasurementSetRow[]>(),
-    supabase
+    project.financial_tracking_enabled
+      ? ledger
+        .from("payments")
+        .select("id, payment_type, amount, payment_method, paid_at, notes")
+        .eq("business_id", business.id)
+        .eq("project_id", id)
+        .order("paid_at", { ascending: false })
+        .returns<PaymentRow[]>()
+      : Promise.resolve({ data: [] as PaymentRow[], error: null }),
+    project.financial_tracking_enabled
+      ? ledger
+        .from("expenses")
+        .select("id, category, amount, paid_to, spent_at, notes")
+        .eq("business_id", business.id)
+        .eq("project_id", id)
+        .order("spent_at", { ascending: false })
+        .returns<ExpenseRow[]>()
+      : Promise.resolve({ data: [] as ExpenseRow[], error: null }),
+    project.clients?.id
+      ? ledger
+        .from("measurement_sets")
+        .select("id, title, measured_at, measurements, notes, created_at")
+        .eq("business_id", business.id)
+        .eq("client_id", project.clients.id)
+        .is("project_id", null)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .returns<MeasurementSetRow[]>()
+      : Promise.resolve({ data: [] as MeasurementSetRow[], error: null }),
+    ledger
       .from("project_timeline_entries")
-      .select("id, entry_type, status, scheduled_at, completed_at, notes")
+      .select("id, entry_type, status, scheduled_at, scheduled_time, timezone, title, assigned_role, is_tentative, completed_at, notes")
       .eq("business_id", business.id)
       .eq("project_id", id)
       .order("scheduled_at", { ascending: true })
       .returns<TimelineEntryRow[]>(),
-    supabase
+    ledger
       .from("project_tasks")
-      .select("id, title, status, sort_order, due_date, completed_at, notes")
+      .select("id, title, status, atelier_status, work_category, work_subline, assigned_role, start_date, due_date, scheduled_dates, is_tentative, sort_order, completed_at, notes")
       .eq("business_id", business.id)
       .eq("project_id", id)
       .order("sort_order", { ascending: true })
       .returns<ProjectTaskRow[]>(),
-    supabase
-      .from("material_stock_balances")
-      .select(
-        "id, material_item_id, unit, available_quantity, average_unit_cost, total_value, material_items(name, color, sku_code, width_cm, primary_unit)",
-      )
-      .eq("business_id", business.id)
-      .order("updated_at", { ascending: false })
-      .returns<StockBalanceOptionRow[]>(),
-    supabase
-      .from("project_costings")
-      .select(
-        "id, title, rent_multiplier, sell_multiplier, target_margin_percent, manual_rent_price, manual_sell_price, notes",
-      )
-      .eq("business_id", business.id)
-      .eq("id", ensuredCostingId)
-      .is("archived_at", null)
-      .single<ProjectCostingRow>(),
+    ledger.from("project_decisions").select("id, title, status, assigned_to, reviewer_region, target_date, notes")
+      .eq("business_id", business.id).eq("project_id", id).order("target_date", { ascending: true }).returns<ProjectDecisionRow[]>(),
+    ledger.from("project_material_needs").select("id, name, quantity, unit, status, target_date, notes")
+      .eq("business_id", business.id).eq("project_id", id).order("target_date", { ascending: true }).returns<ProjectMaterialNeedRow[]>(),
+    ledger.from("project_quality_checks").select("id, title, status, sort_order, notes")
+      .eq("business_id", business.id).eq("project_id", id).order("sort_order", { ascending: true }).returns<ProjectQualityCheckRow[]>(),
+    ensuredCostingId
+      ? ledger
+        .from("project_costings")
+        .select(
+          "id, title, rent_multiplier, sell_multiplier, target_margin_percent, manual_rent_price, manual_sell_price, notes",
+        )
+        .eq("business_id", business.id)
+        .eq("id", ensuredCostingId)
+        .is("archived_at", null)
+        .maybeSingle<ProjectCostingRow>()
+      : Promise.resolve({ data: null, error: null }),
+    ledger.auth.getUser().then(({ data: { user } }) => readPicOptions(user.id, business.id)),
   ]);
 
   const firstError =
@@ -315,13 +344,15 @@ export default async function ProjectDetailPage({
     measurementsError ??
     timelineError ??
     tasksError ??
-    stockBalancesError ??
+    decisionsError ??
+    materialNeedsError ??
+    qualityChecksError ??
     costingError;
   if (firstError) {
     throw new Error(firstError.message);
   }
 
-  if (!projectCosting) {
+  if (project.financial_tracking_enabled && !projectCosting) {
     throw new Error("Quotation proyek tidak ditemukan.");
   }
 
@@ -330,29 +361,44 @@ export default async function ProjectDetailPage({
   const measurementRows = measurements ?? [];
   const timelineRows = timelineEntries ?? [];
   const taskRows = projectTasks ?? [];
-  const stockBalanceRows = stockBalances ?? [];
-  const costing = projectCosting;
+  const decisionRows = projectDecisions ?? [];
+  const materialNeedRows = projectMaterialNeeds ?? [];
+  const qualityCheckRows = projectQualityChecks ?? [];
+  const costing = projectCosting ?? {
+    id: "",
+    manual_rent_price: null,
+    manual_sell_price: null,
+    notes: null,
+    rent_multiplier: 1,
+    sell_multiplier: 1,
+    target_margin_percent: 0,
+    title: "",
+  };
 
   const [
     { data: materialLines, error: materialLinesError },
     { data: costLines, error: costLinesError },
   ] = await Promise.all([
-    supabase
-      .from("project_costing_material_lines")
-      .select(
-        "id, costing_id, material_item_id, description, used_quantity, unit, unit_cost_snapshot, line_cost, status, saved_at, material_items(name, color, sku_code, width_cm)",
-      )
-      .eq("business_id", business.id)
-      .eq("costing_id", costing.id)
-      .order("created_at", { ascending: true })
-      .returns<CostingMaterialLineRow[]>(),
-    supabase
-      .from("project_costing_cost_lines")
-      .select("id, costing_id, label, category, amount, paid_to, notes, status, saved_at, expense_id")
-      .eq("business_id", business.id)
-      .eq("costing_id", costing.id)
-      .order("created_at", { ascending: true })
-      .returns<CostingCostLineRow[]>(),
+    ensuredCostingId
+      ? ledger
+        .from("project_costing_material_lines")
+        .select(
+          "id, costing_id, manual_material_name, material_item_id, description, used_quantity, unit, unit_cost_snapshot, line_cost, status, saved_at, material_items!project_costing_material_lines_material_item_id_fkey(name, color, sku_code, width_cm)",
+        )
+        .eq("business_id", business.id)
+        .eq("costing_id", ensuredCostingId)
+        .order("created_at", { ascending: true })
+        .returns<CostingMaterialLineRow[]>()
+      : Promise.resolve({ data: [] as CostingMaterialLineRow[], error: null }),
+    ensuredCostingId
+      ? ledger
+        .from("project_costing_cost_lines")
+        .select("id, costing_id, label, category, amount, paid_to, notes, status, saved_at, expense_id")
+        .eq("business_id", business.id)
+        .eq("costing_id", ensuredCostingId)
+        .order("created_at", { ascending: true })
+        .returns<CostingCostLineRow[]>()
+      : Promise.resolve({ data: [] as CostingCostLineRow[], error: null }),
   ]);
 
   const costingDetailError = materialLinesError ?? costLinesError;
@@ -450,6 +496,10 @@ export default async function ProjectDetailPage({
 
   return (
     <>
+      {query.costingError ? (
+        <ProjectCostingErrorDialog message={query.costingError} />
+      ) : null}
+
       <header className="page-header">
         <div>
           <p className="page-kicker">
@@ -459,21 +509,18 @@ export default async function ProjectDetailPage({
           <h1>{project.name}</h1>
         </div>
         <div className="button-row">
-          <Link className="button" href={quickPaymentHref}>
-            Catat Pembayaran
-          </Link>
-          <Link className="button-secondary" href={quickExpenseHref}>
-            Catat Pengeluaran
-          </Link>
-          <Link className="button" href={`/projects/${project.id}/edit`}>
-            Edit Proyek
-          </Link>
+          {project.financial_tracking_enabled ? <>
+            <Link className="button" href={quickPaymentHref}>Catat Pembayaran</Link>
+            <Link className="button-secondary" href={quickExpenseHref}>Catat Pengeluaran</Link>
+            <Link className="button" href={`/projects/${project.id}/edit`}>Edit Proyek</Link>
+          </> : null}
           <Link className="button-secondary" href="/projects">
             Kembali
           </Link>
         </div>
       </header>
 
+      {project.financial_tracking_enabled ? <>
       <section className="kpi-grid" aria-label="Ringkasan proyek">
         {summaryCards.map((card) => (
           <article className={`kpi-card kpi-card-${card.color}`} key={card.label}>
@@ -509,8 +556,16 @@ export default async function ProjectDetailPage({
         </div>
         <p className="next-action">{projectHealthNextActions[health]}</p>
       </article>
+      </> : <section className="card">
+        <div className="section-heading"><div><p className="page-kicker">Proyek operasional · tanpa pembukuan order</p><h2>Status produksi</h2></div><Link className="button-secondary" href="/calendar">Buka kalender</Link></div>
+        <div className="content-grid">
+          <ActionForm action={updateAtelierProjectStatusAction} className="form-stack"><input name="projectId" type="hidden" value={project.id} /><label className="field"><span>Status proyek</span><select className="input" defaultValue={project.atelier_status ?? "Planning"} name="status">{atelierProjectStatuses.map((status) => <option key={status} value={status}>{status}</option>)}</select></label><button className="button" type="submit">Perbarui status</button></ActionForm>
+          <div className="list">{project.atelier_type ? <div className="row"><span>Jenis</span><strong>{project.atelier_type}</strong></div> : null}{project.atelier_group ? <div className="row"><span>Kelompok</span><strong>{project.atelier_group}</strong></div> : null}{project.atelier_stage ? <div className="row"><span>Tahap</span><strong>{project.atelier_stage}</strong></div> : null}{project.atelier_owner ? <div className="row"><span>PIC proyek</span><strong>{project.atelier_owner}</strong></div> : null}{project.atelier_workflow ? <div className="row"><span>Alur</span><strong>{project.atelier_workflow}</strong></div> : null}{project.deadline_date ? <div className="row"><span>Target</span><strong>{new Date(`${project.deadline_date}T00:00:00`).toLocaleDateString("id-ID")}</strong></div> : null}</div>
+        </div>
+        <ActionForm action={updateAtelierProjectDetailsAction} className="form-grid"><input name="projectId" type="hidden" value={project.id} /><label className="field"><span>Nama proyek</span><input className="input" defaultValue={project.name} name="name" required /></label><label className="field"><span>Jenis</span><select className="input" defaultValue={project.atelier_type ?? ""} name="type"><option value="">Pilih jenis</option>{atelierProjectTypes.map((type) => <option key={type}>{type}</option>)}</select></label><label className="field"><span>Kelompok / proyek induk</span><input className="input" defaultValue={project.atelier_group ?? ""} name="group" /></label><label className="field"><span>Tahap saat ini</span><input className="input" defaultValue={project.atelier_stage ?? ""} name="stage" /></label><label className="field"><span>PIC proyek</span><PicSelect roles={picOptions} initialRole={project.atelier_owner} name="owner" /></label><label className="field"><span>Alur progres</span><select className="input" defaultValue={project.atelier_workflow ?? ""} name="workflow"><option value="">Otomatis sesuai jenis</option>{atelierWorkflows.map((workflow) => <option key={workflow}>{workflow}</option>)}</select></label><label className="field field-full"><span>Catatan proyek</span><textarea className="input" defaultValue={project.notes ?? ""} name="notes" rows={3} /></label><button className="button-secondary field-full" type="submit">Simpan detail proyek</button></ActionForm>
+      </section>}
 
-      <section className="content-grid">
+      {project.financial_tracking_enabled ? <section className="content-grid" id="project-costing-section">
         <article className="card">
           <h2>Informasi proyek</h2>
           <div className="list">
@@ -556,9 +611,9 @@ export default async function ProjectDetailPage({
           </div>
           {project.notes ? <p className="muted">{project.notes}</p> : null}
         </article>
-      </section>
+      </section> : null}
 
-      <section className="content-grid">
+      {project.financial_tracking_enabled ? <section className="content-grid">
         <article className="card">
           <div className="section-heading">
             <h2>HPP dan quotation</h2>
@@ -585,7 +640,7 @@ export default async function ProjectDetailPage({
             </div>
           </div>
 
-          <form action={updateProjectCostingAction} className="form-stack">
+          <ActionForm action={updateProjectCostingAction} className="form-stack">
             <input name="projectId" type="hidden" value={project.id} />
             <input name="costingId" type="hidden" value={costing.id} />
             <div className="form-grid">
@@ -655,10 +710,13 @@ export default async function ProjectDetailPage({
                 name="notes"
               />
             </div>
-            <button className="button-secondary compact-button" type="submit">
+            <PendingSubmitButton
+              className="button-secondary compact-button"
+              pendingLabel="Menyimpan..."
+            >
               Simpan Quotation
-            </button>
-          </form>
+            </PendingSubmitButton>
+          </ActionForm>
 
           {materialLineRows.length > 0 ? (
             <div className="list costing-sublist">
@@ -673,7 +731,7 @@ export default async function ProjectDetailPage({
                             skuCode: line.material_items.sku_code,
                             widthCm: line.material_items.width_cm,
                           })
-                        : "Bahan"}
+                        : line.manual_material_name ?? "Bahan manual"}
                     </strong>
                     <p className="muted">
                       {costingLineStatusLabels[line.status]} /{" "}
@@ -687,25 +745,28 @@ export default async function ProjectDetailPage({
                   <div className="inline-form">
                     <strong>{formatRupiah(Number(line.line_cost))}</strong>
                     {line.status === "draft" && business.role === "owner" ? (
-                      <form action={saveProjectMaterialLineAction}>
+                      <ActionForm action={saveProjectMaterialLineAction}>
                         <input name="projectId" type="hidden" value={project.id} />
                         <input name="lineId" type="hidden" value={line.id} />
-                        <button className="button compact-button" type="submit">
+                        <PendingSubmitButton
+                          className="button compact-button"
+                          pendingLabel="Mencatat..."
+                        >
                           Catat
-                        </button>
-                      </form>
+                        </PendingSubmitButton>
+                      </ActionForm>
                     ) : null}
                     {(line.status === "draft" || business.role === "owner") ? (
-                      <form action={deleteProjectMaterialLineAction}>
+                      <ActionForm action={deleteProjectMaterialLineAction}>
                         <input name="projectId" type="hidden" value={project.id} />
                         <input name="lineId" type="hidden" value={line.id} />
-                        <button
+                        <PendingSubmitButton
                           className="button-secondary compact-button"
-                          type="submit"
+                          pendingLabel="Menghapus..."
                         >
                           Hapus
-                        </button>
-                      </form>
+                        </PendingSubmitButton>
+                      </ActionForm>
                     ) : null}
                   </div>
                 </div>
@@ -728,25 +789,28 @@ export default async function ProjectDetailPage({
                   <div className="inline-form">
                     <strong>{formatRupiah(Number(line.amount))}</strong>
                     {line.status === "draft" && business.role === "owner" ? (
-                      <form action={saveProjectCostLineAction}>
+                      <ActionForm action={saveProjectCostLineAction}>
                         <input name="projectId" type="hidden" value={project.id} />
                         <input name="lineId" type="hidden" value={line.id} />
-                        <button className="button compact-button" type="submit">
+                        <PendingSubmitButton
+                          className="button compact-button"
+                          pendingLabel="Mencatat..."
+                        >
                           Catat
-                        </button>
-                      </form>
+                        </PendingSubmitButton>
+                      </ActionForm>
                     ) : null}
                     {(line.status === "draft" || business.role === "owner") ? (
-                      <form action={deleteProjectCostLineAction}>
+                      <ActionForm action={deleteProjectCostLineAction}>
                         <input name="projectId" type="hidden" value={project.id} />
                         <input name="lineId" type="hidden" value={line.id} />
-                        <button
+                        <PendingSubmitButton
                           className="button-secondary compact-button"
-                          type="submit"
+                          pendingLabel="Menghapus..."
                         >
                           Hapus
-                        </button>
-                      </form>
+                        </PendingSubmitButton>
+                      </ActionForm>
                     ) : null}
                   </div>
                 </div>
@@ -756,114 +820,25 @@ export default async function ProjectDetailPage({
         </article>
 
         <article className="card">
-          <h2>Tambah line quotation</h2>
-          {stockBalanceRows.length > 0 ? (
-            <form action={addCostingMaterialLineAction} className="form-stack">
-              <input name="projectId" type="hidden" value={project.id} />
-              <input name="costingId" type="hidden" value={costing.id} />
-              <div className="field">
-                <label htmlFor="materialItemId">SKU bahan</label>
-                <select
-                  className="select"
-                  id="materialItemId"
-                  name="materialItemId"
-                  required
-                >
-                  {stockBalanceRows.map((balance) => (
-                    <option key={balance.id} value={balance.material_item_id}>
-                      {balance.material_items
-                        ? formatMaterialSku({
-                            color: balance.material_items.color,
-                            name: balance.material_items.name,
-                            skuCode: balance.material_items.sku_code,
-                            widthCm: balance.material_items.width_cm,
-                          })
-                        : "Bahan"}{" "}
-                      / tersedia {Number(balance.available_quantity)}{" "}
-                      {materialUnitLabels[balance.unit]} / avg{" "}
-                      {formatRupiah(Number(balance.average_unit_cost))}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="form-grid">
-                <div className="field">
-                  <label htmlFor="usedQuantity">Qty pakai</label>
-                  <input
-                    className="input"
-                    id="usedQuantity"
-                    min="0.001"
-                    name="usedQuantity"
-                    required
-                    step="0.001"
-                    type="number"
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="description">Catatan bahan</label>
-                  <input className="input" id="description" name="description" />
-                </div>
-              </div>
-              <button className="button-secondary compact-button" type="submit">
-                Tambah Bahan
-              </button>
-            </form>
-          ) : (
-            <p className="muted">
-              Belum ada stock SKU. Tambahkan pembelian dari menu Bahan.
-            </p>
-          )}
-
-          <form action={addCostingCostLineAction} className="form-stack">
-            <input name="projectId" type="hidden" value={project.id} />
-            <input name="costingId" type="hidden" value={costing.id} />
-            <div className="form-grid">
-              <div className="field">
-                <label htmlFor="costLabel">Biaya</label>
-                <select className="select" id="costLabel" name="label" required>
-                  {defaultCostLineLabels.map((label) => (
-                    <option key={label} value={label}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="costCategory">Kategori expense</label>
-                <select
-                  className="select"
-                  id="costCategory"
-                  name="category"
-                  required
-                >
-                  {expenseCategories.map((category) => (
-                    <option key={category} value={category}>
-                      {expenseCategoryLabels[category]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="costAmount">Nominal</label>
-                <MoneyInput id="costAmount" name="amount" required />
-              </div>
-              <div className="field">
-                <label htmlFor="paidTo">Dibayar ke</label>
-                <input className="input" id="paidTo" name="paidTo" />
-              </div>
-            </div>
-            <div className="field">
-              <label htmlFor="costNotes">Catatan</label>
-              <textarea className="textarea" id="costNotes" name="notes" />
-            </div>
-            <button className="button-secondary compact-button" type="submit">
-              Tambah Biaya
-            </button>
-          </form>
+          <div className="section-heading">
+            <h2>Ubah quotation</h2>
+            <span className="status status-info">1 worksheet</span>
+          </div>
+          <p className="muted">
+            Tambah atau ubah line bahan dan jasa dari worksheet quotation yang
+            sama dengan form buat/edit proyek. Line yang sudah tercatat tetap
+            read-only.
+          </p>
+          <Link
+            className="button-secondary compact-button"
+            href={`/projects/${project.id}/edit?quotation=1#edit-project-quotation-section`}
+          >
+            Buka Worksheet Quotation
+          </Link>
         </article>
-      </section>
+      </section> : null}
 
-      <section className="card">
+      {project.clients?.id ? <section className="card">
         <div className="section-heading">
           <div>
             <p className="page-kicker">Dari profil klien</p>
@@ -904,6 +879,23 @@ export default async function ProjectDetailPage({
             angka terbaru yang sama.
           </p>
         )}
+      </section> : null}
+
+      <section className="content-grid">
+        <article className="card">
+          <div className="section-heading"><div><p className="page-kicker">Review produksi</p><h2>Keputusan</h2></div><Link className="button-secondary compact-button" href="/decisions">Antrean keputusan</Link></div>
+          {decisionRows.length ? <div className="list">{decisionRows.map((decision) => <div className="row" key={decision.id}><div><strong>{decision.title}</strong><p className="muted">{decision.assigned_to ?? "Belum ditugaskan"}{decision.reviewer_region ? ` · ${decision.reviewer_region}` : ""}{decision.target_date ? ` · ${new Date(`${decision.target_date}T00:00:00`).toLocaleDateString("id-ID")}` : ""}</p>{decision.notes ? <p className="muted">{decision.notes}</p> : null}</div><ActionForm action={updateDecisionStatusAction} className="inline-form"><input name="decisionId" type="hidden" value={decision.id} /><input name="projectId" type="hidden" value={project.id} /><select aria-label={`Status ${decision.title}`} className="input" defaultValue={decision.status} name="status">{atelierDecisionStatuses.map((status) => <option key={status} value={status}>{atelierDecisionStatusLabels[status]}</option>)}</select><button className="button-secondary" type="submit">Update</button></ActionForm></div>)}</div> : <p className="muted">Belum ada keputusan untuk proyek ini.</p>}
+        </article>
+        <article className="card">
+          <div className="section-heading"><div><p className="page-kicker">Kesiapan produksi</p><h2>Kebutuhan bahan</h2></div><Link className="button-secondary compact-button" href="/materials">Buka tracker bahan</Link></div>
+          {materialNeedRows.length ? <div className="list">{materialNeedRows.map((need) => <div className="row" key={need.id}><div><strong>{need.name}</strong><p className="muted">{need.quantity ? `${Number(need.quantity)} ${need.unit ?? ""}` : "Jumlah belum ditentukan"}{need.target_date ? ` · ${new Date(`${need.target_date}T00:00:00`).toLocaleDateString("id-ID")}` : ""}</p>{need.notes ? <p className="muted">{need.notes}</p> : null}</div><ActionForm action={updateMaterialNeedStatusAction} className="inline-form"><input name="needId" type="hidden" value={need.id} /><input name="projectId" type="hidden" value={project.id} /><select aria-label={`Status ${need.name}`} className="input" defaultValue={need.status} name="status">{materialNeedStatuses.map((status) => <option key={status} value={status}>{materialNeedStatusLabels[status]}</option>)}</select><button className="button-secondary" type="submit">Update</button></ActionForm></div>)}</div> : <p className="muted">Belum ada kebutuhan bahan untuk proyek ini.</p>}
+        </article>
+      </section>
+
+      <section className="card">
+        <div className="section-heading"><div><p className="page-kicker">Finalisasi produksi</p><h2>Checklist kualitas</h2><p className="muted">{qualityCheckRows.filter((check) => check.status === "passed").length} dari {qualityCheckRows.length} pemeriksaan lulus</p></div></div>
+        {qualityCheckRows.length ? <div className="list">{qualityCheckRows.map((check) => <div className="row" key={check.id}><div><strong>{check.title}</strong>{check.notes ? <p className="muted">{check.notes}</p> : null}</div><ActionForm action={updateProjectQualityCheckAction} className="inline-form"><input name="projectId" type="hidden" value={project.id} /><input name="qualityCheckId" type="hidden" value={check.id} /><select aria-label={`Status ${check.title}`} className="input" defaultValue={check.status} name="status">{projectQualityStatuses.map((status) => <option key={status} value={status}>{projectQualityStatusLabels[status]}</option>)}</select><button className="button-secondary" type="submit">Update</button></ActionForm></div>)}</div> : <p className="muted">Belum ada pemeriksaan kualitas.</p>}
+        <ActionForm action={createProjectQualityCheckAction} className="inline-form"><input name="projectId" type="hidden" value={project.id} /><input aria-label="Nama pemeriksaan kualitas" className="input" name="title" placeholder="Contoh: cek kelim dan kancing" required /><input aria-label="Catatan pemeriksaan" className="input" name="notes" placeholder="Catatan, jika ada" /><button className="button-secondary" type="submit">Tambah pemeriksaan</button></ActionForm>
       </section>
 
       <section className="content-grid">
@@ -919,11 +911,13 @@ export default async function ProjectDetailPage({
               {timelineRows.map((entry) => (
                 <div className="row" key={entry.id}>
                   <div>
-                    <strong>{timelineEntryTypeLabels[entry.entry_type]}</strong>
+                    <strong>{entry.title || timelineEntryTypeLabels[entry.entry_type]}</strong>
                     <p className="muted">
                       {entry.scheduled_at
-                        ? new Date(entry.scheduled_at).toLocaleDateString("id-ID")
+                        ? `${new Date(`${entry.scheduled_at}T00:00:00`).toLocaleDateString("id-ID")}${entry.scheduled_time ? ` · ${entry.scheduled_time.slice(0, 5)} WIB` : ""}`
                         : "Tanggal belum diisi"}
+                      {entry.assigned_role ? ` · ${entry.assigned_role}` : ""}
+                      {entry.is_tentative ? " · Tentatif" : ""}
                       {entry.completed_at
                         ? ` - selesai ${new Date(entry.completed_at).toLocaleDateString(
                             "id-ID",
@@ -932,7 +926,7 @@ export default async function ProjectDetailPage({
                     </p>
                     {entry.notes ? <p className="muted">{entry.notes}</p> : null}
                   </div>
-                  <form action={updateTimelineEntryStatusAction} className="inline-form">
+                  <ActionForm action={updateTimelineEntryStatusAction} className="inline-form">
                     <input name="entryId" type="hidden" value={entry.id} />
                     <input name="projectId" type="hidden" value={project.id} />
                     <select
@@ -949,7 +943,7 @@ export default async function ProjectDetailPage({
                     <button className="button-secondary compact-button" type="submit">
                       Update
                     </button>
-                  </form>
+                  </ActionForm>
                 </div>
               ))}
             </div>
@@ -962,9 +956,8 @@ export default async function ProjectDetailPage({
 
         <article className="card">
           <h2>Tambah agenda</h2>
-          <form action={createTimelineEntryAction} className="form-stack">
+          <ActionForm action={createCalendarAgendaAction} className="form-stack">
             <input name="projectId" type="hidden" value={project.id} />
-            <input name="returnTo" type="hidden" value={returnToProject} />
             <div className="field">
               <label htmlFor="entryType">Tipe agenda</label>
               <select className="select" id="entryType" name="entryType" required>
@@ -975,6 +968,7 @@ export default async function ProjectDetailPage({
                 ))}
               </select>
             </div>
+            <div className="field"><label htmlFor="agendaTitle">Judul</label><input className="input" id="agendaTitle" name="title" placeholder="Contoh: fitting pertama" required /></div>
             <div className="field">
               <label htmlFor="scheduledAt">Tanggal</label>
               <input
@@ -984,16 +978,19 @@ export default async function ProjectDetailPage({
                 type="date"
               />
             </div>
+            <div className="field"><label htmlFor="scheduledTime">Jam WIB</label><input className="input" id="scheduledTime" name="scheduledTime" type="time" /></div>
+            <div className="field"><label htmlFor="agendaAssignedRole">PIC / peran</label><PicSelect roles={picOptions} id="agendaAssignedRole" /></div>
             <div className="field">
               <label htmlFor="timelineNotes">Catatan</label>
               <textarea className="textarea" id="timelineNotes" name="notes" />
             </div>
+            <label className="checkbox-field"><input name="isTentative" type="checkbox" /><span>Tandai sebagai tentative</span></label>
             <div className="form-actions">
               <button className="button" type="submit">
                 Simpan Agenda
               </button>
             </div>
-          </form>
+          </ActionForm>
         </article>
       </section>
 
@@ -1007,50 +1004,33 @@ export default async function ProjectDetailPage({
             </p>
           </div>
           {taskRows.length === 0 ? (
-            <form action={createDefaultProjectTasksAction}>
+            <ActionForm action={createDefaultProjectTasksAction}>
               <input name="projectId" type="hidden" value={project.id} />
               <button className="button" type="submit">
                 Buat Checklist
               </button>
-            </form>
+            </ActionForm>
           ) : null}
         </div>
         {taskRows.length > 0 ? (
           <div className="task-grid">
-            {taskRows.map((task) => (
-              <form
-                action={updateProjectTaskStatusAction}
+          {taskRows.map((task) => (
+              <ActionForm
+                action={updateCalendarTaskDetailsAction}
                 className="task-row"
                 key={task.id}
               >
                 <input name="projectId" type="hidden" value={project.id} />
                 <input name="taskId" type="hidden" value={task.id} />
                 <div>
-                  <strong>{task.sort_order}. {task.title}</strong>
-                  {task.completed_at ? (
-                    <p className="muted">
-                      Selesai{" "}
-                      {new Date(task.completed_at).toLocaleDateString("id-ID")}
-                    </p>
-                  ) : null}
+                  <p className="muted">Pekerjaan {task.sort_order}{task.completed_at ? ` · selesai ${new Date(task.completed_at).toLocaleDateString("id-ID")}` : ""}{task.is_tentative ? " · Tentatif" : ""}</p>
+                  <label className="field"><span>Nama pekerjaan</span><input className="input" defaultValue={task.title} name="title" required /></label>
+                  <div className="form-grid"><label className="field"><span>Kategori / tahap</span><input className="input" defaultValue={task.work_category ?? ""} name="category" /></label><label className="field"><span>PIC / peran</span><PicSelect roles={picOptions} initialRole={task.assigned_role} /></label><label className="field"><span>Tanggal mulai</span><input className="input" defaultValue={task.start_date ?? ""} name="startDate" type="date" /></label><label className="field"><span>Tanggal target</span><input className="input" defaultValue={task.due_date ?? ""} name="dueDate" type="date" /></label><label className="field"><span>Status</span><select className="input" defaultValue={task.atelier_status ?? atelierStatusFromTaskStatus(task.status)} name="status">{atelierTaskStatuses.map((status) => <option key={status} value={status}>{status}</option>)}</select></label><label className="field"><span>Detail subpekerjaan</span><input className="input" defaultValue={task.work_subline ?? ""} name="subline" /></label></div>
+                  <label className="field"><span>Tanggal kerja (pisahkan koma)</span><input className="input" defaultValue={(task.scheduled_dates ?? []).map(toCalendarDateKey).join(", ")} name="workDates" placeholder="YYYY-MM-DD, YYYY-MM-DD" /></label>
+                  <label className="field"><span>Catatan</span><textarea className="input" defaultValue={task.notes ?? ""} name="notes" rows={2} /></label>
                 </div>
-                <div className="inline-form">
-                  <select
-                    className="select compact-select"
-                    defaultValue={task.status}
-                    name="status"
-                  >
-                    {projectTaskStatuses.map((status) => (
-                      <option key={status} value={status}>
-                        {projectTaskStatusLabels[status]}
-                      </option>
-                    ))}
-                  </select>
-                  <button className="button-secondary compact-button" type="submit">
-                    Update
-                  </button>
-                </div>
-              </form>
+                <button className="button-secondary compact-button" type="submit">Simpan pekerjaan</button>
+              </ActionForm>
             ))}
           </div>
         ) : (
@@ -1061,7 +1041,7 @@ export default async function ProjectDetailPage({
         )}
       </section>
 
-      <section className="content-grid">
+      {project.financial_tracking_enabled ? <section className="content-grid">
         <article className="card">
           <div className="section-heading">
             <h2>Riwayat pembayaran</h2>
@@ -1115,7 +1095,7 @@ export default async function ProjectDetailPage({
             <p className="muted">Belum ada pengeluaran untuk proyek ini.</p>
           )}
         </article>
-      </section>
+      </section> : null}
     </>
   );
 }

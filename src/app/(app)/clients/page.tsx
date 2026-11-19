@@ -1,6 +1,6 @@
 import { requireCurrentBusiness } from "@/lib/business-context";
-import { createClient } from "@/lib/supabase/server";
-import Link from "next/link";
+import { createClient } from "@/lib/neon/server";
+import Link from "@/components/app-link";
 import styles from "./clients.module.css";
 
 type ClientRow = {
@@ -13,8 +13,8 @@ type ClientRow = {
 
 export default async function ClientsPage() {
   const business = await requireCurrentBusiness();
-  const supabase = await createClient();
-  const { data: clients, error } = await supabase
+  const ledger = await createClient();
+  const { data: clients, error } = await ledger
     .from("clients")
     .select("id, name, phone, email, created_at")
     .eq("business_id", business.id)
@@ -36,34 +36,36 @@ export default async function ClientsPage() {
 
       <section className="table-shell">
         {clients.length > 0 ? (
-          <table className={`data-table ${styles.table}`}>
-            <thead>
-              <tr>
-                <th>Nama</th>
-                <th>Kontak</th>
-                <th>Dibuat</th>
+          <table className={`data-table ${styles.table}`} role="table">
+            <thead className={styles.tableHead} role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">Nama</th>
+                <th scope="col" role="columnheader">Kontak</th>
+                <th scope="col" role="columnheader">Dibuat</th>
+                <th scope="col" role="columnheader" className={styles.actions}>Aksi</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {clients.map((client) => (
-                <tr key={client.id}>
-                  <td>
-                    <div className={styles.identity}>
-                      <strong>{client.name}</strong>
-                      <Link
-                        aria-label={`Lihat profil ${client.name}`}
-                        className="button-secondary compact-button"
-                        href={`/clients/${client.id}`}
-                      >
-                        Lihat profil
-                      </Link>
-                    </div>
+                <tr key={client.id} className={styles.clientRow} role="row">
+                  <td className={styles.name} role="cell"><strong>{client.name}</strong></td>
+                  <td className={styles.contact} role="cell">
+                    <div>{client.phone || "Nomor belum diisi"}</div>
+                    <div className={styles.email}>{client.email || "Email belum diisi"}</div>
                   </td>
-                  <td>
-                    <div>{client.phone || "-"}</div>
-                    <p className="muted">{client.email || "Email belum diisi"}</p>
+                  <td className={styles.date} role="cell">
+                    <span className={styles.dateLabel} aria-hidden="true">Dibuat </span>
+                    {new Date(client.created_at).toLocaleDateString("id-ID")}
                   </td>
-                  <td>{new Date(client.created_at).toLocaleDateString("id-ID")}</td>
+                  <td className={styles.actions} role="cell">
+                    <Link
+                      aria-label={`Lihat profil ${client.name}`}
+                      className={`button-secondary ${styles.profileLink}`}
+                      href={`/clients/${client.id}`}
+                    >
+                      Lihat profil
+                    </Link>
+                  </td>
                 </tr>
               ))}
             </tbody>

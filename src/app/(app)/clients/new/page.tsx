@@ -1,3 +1,4 @@
+import { ActionForm } from "@/components/action-form";
 import { createClientAction } from "../actions";
 
 type NewClientPageProps = {
@@ -18,7 +19,7 @@ export default async function NewClientPage({
         </div>
       </header>
 
-      <form className="card form-grid" action={createClientAction}>
+      <ActionForm className="card form-grid" action={createClientAction}>
         {params.error ? (
           <p className="status status-danger field-full">{params.error}</p>
         ) : null}
@@ -48,7 +49,7 @@ export default async function NewClientPage({
             Simpan Klien
           </button>
         </div>
-      </form>
+      </ActionForm>
     </>
   );
 }
