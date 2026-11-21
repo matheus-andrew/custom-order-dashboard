@@ -20,3 +20,7 @@ Tidak ada data yang bocor lintas sesi, snapshot terakhir bertahan saat refresh g
 ## Catatan verifikasi navigasi (2026-11-22)
 
 Pada branch disposable, navigasi cepat Pengeluaran → Laporan → Pengeluaran menghasilkan satu pembacaan API untuk setiap resource saat pertama kali dibuka, lalu tidak meminta ulang Pengeluaran ketika snapshot masih berumur kurang dari 30 detik. Provider sesi tetap mounted selama perpindahan route. Ini cocok dengan hasil tes request-count deterministik. Pergantian identitas/bisnis, logout/login, dan kegagalan refresh browser masih belum diuji.
+
+## Coverage regresi cache (2026-11-22)
+
+`src/lib/session-resources.test.ts` kini juga memastikan retry yang berhasil mengganti snapshot stale dan menghapus pesan error setelah refresh 503, serta respons dari request lama tidak dapat mengisi kembali cache setelah sesi dicabut. Tujuh tes resource lulus, bersama typecheck dan lint terarah. Ini menguatkan perilaku store; uji browser untuk pergantian sesi, logout/login, refresh gagal, dan retry tetap terbuka.
