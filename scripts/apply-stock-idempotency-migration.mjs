@@ -19,6 +19,19 @@ if (!url || !expectedHost || actualHost !== expectedHost || expectedHost.include
   throw new Error("Set the intended direct Neon host and matching migration URL.");
 }
 
+async function readStockRetryObjects(database) {
+  const { rows: [objects] } = await database.query(`
+    select
+      exists (
+        select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'material_stock_purchases' and column_name = 'request_id'
+      ) as has_request_id,
+      to_regclass('public.material_stock_purchases_request_id_idx') is not null as has_request_index,
+      to_regprocedure('public.record_material_stock_purchase_once(uuid,uuid,numeric,numeric,text,date,text)') is not null as has_once_function
+  `);
+  return objects;
+}
+
 const client = new pg.Client({ connectionString: url });
 let connected = false;
 try {
@@ -43,15 +56,7 @@ try {
     "select exists(select 1 from ledger_private.schema_migrations where name = $1) as applied",
     [migrationName],
   );
-  const { rows: [objects] } = await client.query(`
-    select
-      exists (
-        select 1 from information_schema.columns
-        where table_schema = 'public' and table_name = 'material_stock_purchases' and column_name = 'request_id'
-      ) as has_request_id,
-      to_regclass('public.material_stock_purchases_request_id_idx') is not null as has_request_index,
-      to_regprocedure('public.record_material_stock_purchase_once(uuid,uuid,numeric,numeric,text,date,text)') is not null as has_once_function
-  `);
+  const objects = await readStockRetryObjects(client);
   const featureInstalled = objects.has_request_id && objects.has_request_index && objects.has_once_function;
   const featurePartiallyInstalled = objects.has_request_id || objects.has_request_index || objects.has_once_function;
 
@@ -70,17 +75,12 @@ try {
     await client.query(sql);
     await client.query("insert into ledger_private.schema_migrations (name) values ($1)", [migrationName]);
 
-    const { rows: [verification] } = await client.query(`
-      select
-        exists (
-          select 1 from information_schema.columns
-          where table_schema = 'public' and table_name = 'material_stock_purchases' and column_name = 'request_id'
-        ) as has_request_id,
-        to_regclass('public.material_stock_purchases_request_id_idx') is not null as has_request_index,
-        to_regprocedure('public.record_material_stock_purchase_once(uuid,uuid,numeric,numeric,text,date,text)') is not null as has_once_function,
-        exists(select 1 from ledger_private.schema_migrations where name = $1) as recorded
-    `, [migrationName]);
-    if (!verification.has_request_id || !verification.has_request_index || !verification.has_once_function || !verification.recorded) {
+    const verification = await readStockRetryObjects(client);
+    const { rows: [record] } = await client.query(
+      "select exists(select 1 from ledger_private.schema_migrations where name = $1) as recorded",
+      [migrationName],
+    );
+    if (!verification.has_request_id || !verification.has_request_index || !verification.has_once_function || !record.recorded) {
       throw new Error("Post-migration verification failed; the transaction will be rolled back.");
     }
 

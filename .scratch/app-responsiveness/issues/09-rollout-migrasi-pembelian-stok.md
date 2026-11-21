@@ -27,13 +27,17 @@ Migrasi terdaftar pada target yang disetujui, fungsi lama tetap kompatibel, veri
 
 ## Prosedur rollout dan pemulihan
 
+0. Sebelum DDL, cocokkan nama branch dan host direct connection, pastikan branch target mendukung instant restore dan history window-nya mencakup waktu sebelum migrasi. Catat waktu UTC tepat sebelum eksekusi dan gunakan Time Travel Assist untuk memeriksa titik pemulihan. Prosedur Neon ini hanya tersedia untuk root branch; lihat [Neon Instant restore](https://neon.com/docs/postgres/backup-restore/branch-restore).
 1. Pertahankan migrasi account deletion di luar rollout ini kecuali maintainer secara terpisah menyetujuinya. `scripts/apply-stock-idempotency-migration.mjs` menyediakan jalur terarah untuk migrasi stok; jalankan tanpa argumen untuk preflight read-only.
 2. Setelah database target dan koneksi langsung disetujui, jalankan skrip terarah dengan `--apply`. Skrip mengunci migrasi, memeriksa prasyarat Neon, menjalankan satu file SQL, memeriksa registry/RPC/kolom/indeks sebelum commit, lalu mencatat migrasi. Kegagalan sebelum commit me-rollback seluruh perubahan. Jangan membuat pembelian uji di production.
 3. Jika versi aplikasi bermasalah setelah commit, rollback deployment aplikasi. Biarkan kolom, indeks, dan RPC aditif tetap terpasang agar request ID pembelian yang sudah tercatat tidak hilang. Jangan menghapus objek tersebut sebagai rollback rutin; penghapusan perlu migrasi terpisah setelah dipastikan tidak ada request yang bergantung padanya.
-4. Jalankan skrip retry dan konkurensi hanya pada staging atau branch sementara. Kedua skrip membuat transaksi uji; skrip konkurensi menyimpan baris uji di branch-nya.
-
-## Jalur migrasi terarah (2026-11-22)
-
-`scripts/apply-stock-idempotency-migration.mjs` menyediakan jalur sempit setelah review SQL menemukan migrasi account deletion terpisah masih pending. Tanpa argumen, skrip hanya menjalankan preflight dalam transaksi read-only. Setelah target disetujui, `--apply` menjalankan satu migrasi stok dengan advisory lock, memeriksa prasyarat Neon, dan memverifikasi fungsi, indeks, kolom, serta catatan registry sebelum commit. Node syntax check, targeted/repository ESLint, typecheck, `npm test` (39 file / 144 tes), dan `npm run build` lulus. Skrip belum dijalankan terhadap database; target production dan uji form hasil migrasi tetap menunggu persetujuan dan app/database terisolasi.
+4. Jika database perlu dipulihkan, gunakan Time Travel Assist untuk memilih titik sebelum migrasi dan rencanakan penghentian write serta rekonsiliasi lebih dahulu. Neon instant restore mengganti seluruh data dan schema pada branch, mencakup semua database, dan mengecualikan perubahan sesudah titik tersebut; Neon membuat branch backup otomatis sebelum restore. Jangan jalankan restore saat prosedur app rollback cukup.
+5. Jalankan skrip retry dan konkurensi hanya pada staging atau branch sementara. Kedua skrip membuat transaksi uji; skrip konkurensi menyimpan baris uji di branch-nya.
 
 **Status tetap `ready-for-human`:** jalur terarah untuk migrasi stok sudah tersedia. Perlu persetujuan maintainer atas database target dan pelaksanaan DDL production, kemudian verifikasi formulir aman pada app/database terisolasi. Tidak ada migrasi production yang dijalankan.
+
+## Comments
+
+### 2026-11-22 — Jalur migrasi terarah
+
+`scripts/apply-stock-idempotency-migration.mjs` menyediakan jalur sempit setelah review SQL menemukan migrasi account deletion terpisah masih pending. Tanpa argumen, skrip hanya menjalankan preflight dalam transaksi read-only. Setelah target disetujui, `--apply` menjalankan satu migrasi stok dengan advisory lock, memeriksa prasyarat Neon, dan memverifikasi fungsi, indeks, kolom, serta catatan registry sebelum commit. Node syntax check, targeted/repository ESLint, typecheck, `npm test` (39 file / 144 tes), dan `npm run build` lulus. Skrip belum dijalankan terhadap database; target production dan uji form hasil migrasi tetap menunggu persetujuan dan app/database terisolasi.
