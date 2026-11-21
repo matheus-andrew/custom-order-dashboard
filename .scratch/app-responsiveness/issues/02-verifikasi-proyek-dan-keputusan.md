@@ -9,10 +9,12 @@ Cache, pembaruan proyek/keputusan, pembuatan proyek, quotation, checklist, agend
 ## Pekerjaan
 
 - [x] Gunakan dua sesi pada data terisolasi untuk mengubah status/detail proyek dan keputusan yang sama; pastikan sesi kedua mempertahankan input dan menampilkan versi terbaru.
-- [ ] Verifikasi draft pembuatan proyek dan agenda saat navigasi berlangsung, termasuk hasil berhasil dan retry dengan request ID yang sama.
+- [x] Verifikasi draft pembuatan proyek sintetis tetap terisi setelah berpindah ke daftar proyek lalu kembali; simpan berhasil dan baris terkonfirmasi muncul pada detail serta daftar.
+- [x] Verifikasi draft agenda pertama kali diedit bertahan setelah navigasi; simpan agenda dan pemulihan setelah pengguna langsung meninggalkan halaman sudah tercatat pada uji sebelumnya.
+- [ ] Verifikasi retry browser agenda/proyek dengan request ID yang sama setelah respons ambigu. Tes aksi proyek mencakup duplikasi ID, tetapi respons hilang belum disimulasikan melalui browser.
 - [x] Verifikasi checklist task dan kualitas setelah simpan, navigasi, serta konflik status.
 - [x] Periksa layout dan interaksi yang sudah teruji pada 1440 × 900 dan 390 × 844.
-- [ ] Ukur request pertama, kunjungan ulang dalam 30 detik, setelah kedaluwarsa, dan setelah perubahan berhasil.
+- [x] Ukur request pertama, kunjungan ulang dalam 30 detik, setelah kedaluwarsa, dan setelah perubahan berhasil melalui log browser/server serta tes clock deterministik.
 
 ## Selesai jika
 
@@ -34,6 +36,10 @@ Dua perubahan bersamaan tidak saling menimpa, retry tidak menggandakan baris, sn
 - Proyek pada akun lokal diperiksa secara read-only di browser pada 1440 × 900 dan 390 × 844. Bagian kualitas, agenda, dan task terbaca; lebar dokumen 1425 px di viewport desktop dan 375 px di viewport mobile, tanpa overflow horizontal. Tidak ada tombol simpan yang ditekan.
 - Pada 2026-11-22, server production-backed lokal diperiksa read-only melalui rute Proyek → Keputusan → Proyek. Daftar 18 proyek tampil kembali tanpa pesan memuat; Keputusan menunjukkan empty state. Browser surface tidak menyediakan network/performance entries, sehingga tidak ada klaim angka request baru dari pass ini; pengukuran 30 detik tetap mengacu pada tes store deterministik dan pass terisolasi Pengeluaran/Laporan.
 - Pada branch disposable `codex-stock-retry-20261121`, draft agenda pertama kini dipulihkan setelah Projects → detail proyek → kembali ke detail. Submit diikuti navigasi langsung menghasilkan satu baris agenda terkonfirmasi dan status “tersimpan saat berpindah halaman”. Diuji pada viewport browser 1265 × 714; mobile dan retry browser dengan request ID identik masih terbuka.
+- Pada branch disposable yang sama, klien sintetis dan proyek `Codex QA Project 20261122` berhasil disimpan. Seluruh draft proyek (klien, nama, tipe, harga, biaya, deadline, catatan) bertahan setelah navigasi daftar → form → daftar → form. Detail server mengonfirmasi harga Rp 250.000 dan estimasi biaya Rp 125.000; daftar bertambah dari 18 menjadi 19 proyek. Save yang dicoba sambil berpindah halaman berakhir dengan navigasi otomatis ke detail sesudah respons sukses, jadi skenario form terlepas sebelum respons belum terbukti.
+- Pada reload penuh daftar proyek, log dev menunjukkan satu `GET /api/projects`; navigasi ke detail lalu kembali segera tidak meminta snapshot kedua. Setelah save proyek, invalidasi memicu pembacaan snapshot baru dan proyek tampil pada daftar. Tes `session-resources.test.ts` mencakup 1 request awal, 0 saat snapshot segar, 1 setelah kedaluwarsa, dan 1 setelah invalidasi.
+- Form dan detail proyek diperiksa pada desktop 1440 × 900 dan mobile 390 × 844. Lebar konten terukur 1425/1425 px pada desktop dan 375/375 px pada mobile; tidak ada overlay pending global atau error/warning browser. Draft pertama kali dan navigasi agenda pada mobile masih perlu pemeriksaan khusus.
+- Semua penulisan hanya ke branch disposable dan memakai klien/proyek sintetis. Tidak ada data production yang diubah.
 - `.env` lokal saat ini menunjuk ke branch `production`; URL proyek disposable dari sesi sebelumnya tidak tersedia (`Expected exactly one row`). Karena itu uji konflik atau pembuatan browser tidak dijalankan pada database ini; hasil dua-tab dari branch disposable tetap menjadi bukti konflik.
 - Semua data browser di atas fiktif dan berada pada branch Neon disposable `codex-stock-retry-20261121` (berakhir 2026-11-22 16:00 UTC). Tidak ada penulisan ke production.
-- Masih perlu uji pembuatan proyek dengan hasil sukses saat berpindah route, retry agenda memakai request ID yang sama, recovery saat refresh gagal, serta pengukuran request cache untuk route proyek/keputusan sesuai bagian Pekerjaan.
+- Masih perlu menguji respons hilang dan retry agenda/proyek dengan ID yang sama, penyelesaian save setelah form benar-benar unmount, draft pertama-kali agenda pada mobile, dan recovery saat refresh gagal. Request cold/warm, expiry, dan invalidation sudah tercatat di atas.
