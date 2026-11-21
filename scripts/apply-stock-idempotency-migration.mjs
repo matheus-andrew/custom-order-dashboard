@@ -36,7 +36,9 @@ function hasStockRetryFeature(objects) {
   return objects.has_request_id && objects.has_request_index && objects.has_once_function;
 }
 
-const client = new pg.Client({ connectionString: url });
+const secureUrl = new URL(url);
+secureUrl.searchParams.set("sslmode", "verify-full");
+const client = new pg.Client({ connectionString: secureUrl.href });
 let connected = false;
 try {
   await client.connect();

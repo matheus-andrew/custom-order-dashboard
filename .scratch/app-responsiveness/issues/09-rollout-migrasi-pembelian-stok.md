@@ -57,3 +57,7 @@ Runner mode read-only dijalankan tanpa `--apply` terhadap `codex-stock-retry-202
 ### 2026-11-22 — Preflight branch staging
 
 Mode default read-only juga dijalankan terhadap branch `ledger-migration-staging`. Preflight lulus: prasyarat runner tersedia dan fitur retry stok belum terpasang, sehingga target memenuhi kondisi awal untuk migrasi terarah. Transaksi hanya membaca katalog lalu rollback/commit tanpa DDL atau perubahan data. Lolos preflight bukan persetujuan untuk `--apply`; target dan aksi DDL tetap membutuhkan persetujuan maintainer.
+
+### 2026-11-22 — Explicit SSL verification
+
+Preflight runner kini mengatur `sslmode=verify-full` sebelum membuat koneksi PostgreSQL. Perubahan ini menutup warning deprecation dari mode default Neon CLI tanpa melemahkan validasi host atau guard read-only. Syntax check, targeted ESLint, suite 39 file / 144 tes, lint, typecheck, build, Standards/Spec review, dan preflight read-only staging lulus. Tidak ada DDL atau perubahan database.
