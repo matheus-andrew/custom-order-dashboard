@@ -129,4 +129,25 @@ describe("business session resources", () => {
     store.setDraft("agenda:project-a", draft);
     expect(store.draft("agenda:project-a")).toBeNull();
   });
+
+  it("keeps the same resource URL isolated when the business scope changes", async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({ business: "business-a" }))
+      .mockResolvedValueOnce(Response.json({ business: "business-b" }));
+    vi.stubGlobal("fetch", fetcher);
+    const businessA = new SessionResources("profile-a:business-a");
+    const businessB = new SessionResources("profile-a:business-b");
+
+    await businessA.refresh("/api/projects");
+    expect(businessB.snapshot("/api/projects").data).toBeNull();
+
+    await businessB.refresh("/api/projects");
+
+    expect(businessA.snapshot("/api/projects").data).toEqual({ business: "business-a" });
+    expect(businessB.snapshot("/api/projects").data).toEqual({ business: "business-b" });
+    expect(fetcher.mock.calls.map(([url, options]) => [url, options?.headers])).toEqual([
+      ["/api/projects", { "x-ledger-scope": "profile-a:business-a" }],
+      ["/api/projects", { "x-ledger-scope": "profile-a:business-b" }],
+    ]);
+  });
 });
