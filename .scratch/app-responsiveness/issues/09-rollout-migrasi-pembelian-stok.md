@@ -49,3 +49,7 @@ Recovery notes now require pausing writes, comparing the preserved branch with t
 ### 2026-11-22 — Final review
 
 Standards and Spec review found no remaining issues in the targeted migration implementation or its runbook. The final helper refactor passed Node syntax check and targeted ESLint; the complete validation suite had passed immediately before that small refactor. No database was contacted. Production DDL and migrated-form browser verification remain human-gated.
+
+### 2026-11-22 — Preflight branch disposable
+
+Runner mode read-only dijalankan tanpa `--apply` terhadap `codex-stock-retry-20261121` dengan koneksi langsung ke endpoint branch terverifikasi. Runner berhenti karena objek retry stok ada tanpa baris migrasi yang sesuai di registry. Query katalog dalam transaksi `READ ONLY` memastikan kolom request ID, unique index parsial, fungsi retry, dan fungsi owner-check tersedia; fungsi lama dan baru hanya dapat dipanggil oleh `ledger_runtime`, bukan `PUBLIC`. Definisi objek cocok dengan migrasi yang ditinjau, tetapi provenance dan registry branch tetap perlu direkonsiliasi. Tidak ada perubahan schema, registry, data, atau production.
