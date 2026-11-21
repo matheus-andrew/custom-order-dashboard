@@ -11,7 +11,7 @@ Gunakan hasil dari [ExecPlan Kalender](../../../.agent/plans/EXECPLAN_CALENDAR_R
 ## Kriteria penerimaan
 
 - [x] Inventarisasi halaman dan interaksi rutin. Ukur jumlah request serta titik munculnya overlay sebelum perubahan. Buat tiket implementasi per alur agar hasilnya bisa diverifikasi bertahap.
-- [ ] Terapkan filter, pengurutan, dan perubahan tampilan di browser jika data yang diperlukan sudah tersedia. Pertahankan URL yang bisa dibagikan pada filter yang sudah mendukungnya.
+- [x] Terapkan filter, pengurutan, dan perubahan tampilan di browser jika data yang diperlukan sudah tersedia. Pertahankan URL yang bisa dibagikan pada filter yang sudah mendukungnya.
 - [x] Tampilkan data sesi yang masih bisa dipakai segera dan segarkan di belakang layar bila sesuai. Untuk data yang belum tersedia, tempatkan indikator pada area yang menunggu data.
 - [x] Gunakan progres pada tombol atau item untuk simpan rutin. Tampilkan perubahan operasional sementara hanya jika kegagalan dapat dipulihkan dan retry aman dari duplikasi.
 - [x] Tampilkan perubahan saldo, stok, HPP, dan laba setelah konfirmasi server. Pertahankan otorisasi dan isolasi data bisnis pada setiap permintaan.
@@ -22,3 +22,7 @@ Gunakan hasil dari [ExecPlan Kalender](../../../.agent/plans/EXECPLAN_CALENDAR_R
 Implementasi lintas halaman sudah tersedia dan tervalidasi otomatis. Cache sesi, refresh latar belakang, feedback lokal pada tombol, idempotensi retry, optimistic locking, dan nilai finansial/stok yang hanya diperbarui dari respons server telah diterapkan. Pengukuran request menunjukkan kunjungan ulang terkonfirmasi tidak meminta ulang data selama TTL; detailnya tercatat di ExecPlan.
 
 Verifikasi browser lintas alur belum lengkap: beberapa kegagalan refresh, isolasi staff, dan alur yang memerlukan data terisolasi masih terbuka pada tiket 02–08. Tiket 09 juga menunggu keputusan rollout karena runner production akan menerapkan migrasi account deletion yang belum tercatat selain migrasi stok.
+
+## Follow-up filter dan tampilan kalender (2026-11-21)
+
+Kontrol filter yang tersedia di halaman data saat ini berada di Kalender. Dalam mode baca-saja pada desktop 1440 × 900, filter proyek `Konten Madeleine` dan PIC `Social Media Specialist` mengurangi jadwal November dari 43 menjadi 2. Setelah filter status `Planning` diterapkan, URL mempertahankan proyek, PIC, status, bulan, dan tanggal terpilih; memuat ulang URL memulihkan filter dan kedua jadwal. Urutan agenda tanggal yang dipilih mengikuti pengurutan lokal waktu lalu judul. Browser mobile 390 × 844 menunjukkan lebar konten 375 px tanpa overflow atau overlay. Data tetap hanya dibaca; tidak ada jadwal yang dibuat atau diubah.
