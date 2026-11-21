@@ -1,9 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import {
+  expenseCategories,
   expenseCategoryLabels,
 } from "@/domain/transaction-types";
 import { formatRupiah } from "@/lib/format";
+import { searchListItems } from "@/lib/local-list";
+import { LocalListToolbar } from "@/components/local-list-toolbar";
 import Link from "@/components/app-link";
 import { useSessionResource } from "@/components/session-resource-provider";
 import type { ExpenseSnapshot } from "@/domain/transaction-snapshot";
@@ -11,6 +15,19 @@ import type { ExpenseSnapshot } from "@/domain/transaction-snapshot";
 export default function ExpensesPage() {
   const { data, loading, error, sessionChanged, refresh } = useSessionResource<ExpenseSnapshot>("/api/expenses");
   const expenses = data ?? [];
+  const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [sortMode, setSortMode] = useState("newest");
+  const matchingExpenses = searchListItems(expenses, query, (expense) => [
+    expense.projects?.name,
+    expense.paid_to,
+    expenseCategoryLabels[expense.category],
+  ]).filter((expense) => categoryFilter === "all" || expense.category === categoryFilter);
+  const visibleExpenses = [...matchingExpenses].sort((left, right) => {
+    const direction = sortMode === "oldest" ? 1 : -1;
+    return direction * left.spent_at.localeCompare(right.spent_at);
+  });
+  const controlsChanged = Boolean(query) || categoryFilter !== "all" || sortMode !== "newest";
 
   return (
     <>
@@ -27,7 +44,26 @@ export default function ExpensesPage() {
       {error ? <div className="status status-warning" role="alert">{data ? "Menampilkan data terakhir. " : ""}{error} <button className="button-secondary" onClick={() => sessionChanged ? window.location.reload() : void refresh()} type="button">{sessionChanged ? "Muat ulang" : "Coba lagi"}</button></div> : null}
       {!data && !error ? <p role="status">Memuat pengeluaran…</p> : null}
       {data ? <section className="table-shell" aria-busy={loading}>
-        {expenses.length > 0 ? (
+        {expenses.length > 0 ? <LocalListToolbar
+          countLabel="pengeluaran"
+          displayCount={visibleExpenses.length}
+          filter={categoryFilter}
+          filterLabel="Kategori"
+          filterOptions={[{ label: "Semua kategori", value: "all" }, ...expenseCategories.map((category) => ({ label: expenseCategoryLabels[category], value: category }))]}
+          onFilterChange={setCategoryFilter}
+          onQueryChange={setQuery}
+          onReset={() => { setQuery(""); setCategoryFilter("all"); setSortMode("newest"); }}
+          onSortChange={setSortMode}
+          query={query}
+          queryLabel="Cari pengeluaran"
+          queryPlaceholder="Proyek, kategori, atau penerima"
+          resetDisabled={!controlsChanged}
+          sort={sortMode}
+          sortLabel="Urutkan tanggal"
+          sortOptions={[{ label: "Terbaru", value: "newest" }, { label: "Terlama", value: "oldest" }]}
+          totalCount={expenses.length}
+        /> : null}
+        {expenses.length > 0 && visibleExpenses.length > 0 ? (
           <table className="data-table">
             <thead>
               <tr>
@@ -39,7 +75,7 @@ export default function ExpensesPage() {
               </tr>
             </thead>
             <tbody>
-              {expenses.map((expense) => (
+              {visibleExpenses.map((expense) => (
                 <tr key={expense.id}>
                   <td>{expense.projects?.name ?? "-"}</td>
                   <td>{expenseCategoryLabels[expense.category]}</td>
@@ -57,6 +93,11 @@ export default function ExpensesPage() {
               ))}
             </tbody>
           </table>
+        ) : expenses.length > 0 ? (
+          <div className="empty-state">
+            <h2>Tidak ada pengeluaran yang cocok</h2>
+            <p className="muted">Ubah kata pencarian atau kategori pengeluaran.</p>
+          </div>
         ) : (
           <div className="empty-state">
             <h2>Belum ada pengeluaran</h2>

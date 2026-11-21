@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useSessionResource, useRefreshSessionResource } from "@/components/session-resource-provider";
 import type { MaterialsSnapshot } from "@/lib/materials/snapshot";
@@ -14,8 +15,11 @@ import { StockPurchaseDialog } from "@/components/stock-purchase-dialog";
 import { CreateMaterialNeedForm } from "./create-material-need-form";
 import { MaterialNeedStatusForm } from "@/components/material-need-status-form";
 import { formatMaterialSku } from "@/domain/material-sku";
+import { materialNeedStatuses, materialNeedStatusLabels } from "@/domain/atelier-production";
 import { materialUnitLabels, materialUnits } from "@/domain/project-costing";
 import { formatRupiah } from "@/lib/format";
+import { compareLocaleText, compareNullableDate, searchListItems } from "@/lib/local-list";
+import { LocalListToolbar } from "@/components/local-list-toolbar";
 
 type MaterialItemRow = MaterialsSnapshot["items"][number];
 type StockBalanceRow = MaterialsSnapshot["balances"][number];
@@ -212,6 +216,48 @@ export default function MaterialsClient() {
   const params = useSearchParams();
   const { data, error, sessionChanged, refresh } = useSessionResource<MaterialsSnapshot & { role: string; safeStockPurchaseRetry: boolean }>("/api/materials");
   const { items = [], balances = [], purchases = [], projects = [], materialNeeds = [], totalStockValue = 0, totalAvailableSkus = 0 } = data ?? {};
+  const [stockQuery, setStockQuery] = useState("");
+  const [stockFilter, setStockFilter] = useState("all");
+  const [stockSort, setStockSort] = useState("latest");
+  const [needsQuery, setNeedsQuery] = useState("");
+  const [needsFilter, setNeedsFilter] = useState("all");
+  const [needsSort, setNeedsSort] = useState("target");
+  const [purchasesQuery, setPurchasesQuery] = useState("");
+  const [purchasesSort, setPurchasesSort] = useState("newest");
+  const matchingStockItems = searchListItems(items, stockQuery, (item) => [
+    item.name, item.category, item.color, item.sku_code, item.notes,
+  ]).filter((item) => {
+    const quantity = Number(stockForItem(item, balances)?.available_quantity ?? 0);
+    return stockFilter === "all" || (stockFilter === "available" ? quantity > 0 : quantity <= 0);
+  });
+  const visibleStockItems = [...matchingStockItems].sort((left, right) => {
+    if (stockSort === "name") return compareLocaleText(left.name, right.name);
+    if (stockSort === "quantity-desc" || stockSort === "quantity-asc") {
+      const direction = stockSort === "quantity-desc" ? -1 : 1;
+      return direction * (Number(stockForItem(left, balances)?.available_quantity ?? 0) - Number(stockForItem(right, balances)?.available_quantity ?? 0));
+    }
+    return 0;
+  });
+  const matchingNeeds = searchListItems(materialNeeds, needsQuery, (need) => [
+    need.name, need.projects?.name, need.notes, materialNeedStatusLabels[need.status],
+  ]).filter((need) => needsFilter === "all" || need.status === needsFilter);
+  const visibleNeeds = [...matchingNeeds].sort((left, right) => {
+    if (needsSort === "name") return compareLocaleText(left.name, right.name);
+    if (needsSort === "target") return compareNullableDate(left.target_date, right.target_date);
+    if (!left.target_date && right.target_date) return 1;
+    if (left.target_date && !right.target_date) return -1;
+    return (right.target_date ?? "").localeCompare(left.target_date ?? "");
+  });
+  const visiblePurchases = [...searchListItems(purchases, purchasesQuery, (purchase) => [
+    purchase.supplier_name,
+    purchase.material_items?.name,
+    purchase.material_items?.color,
+    purchase.material_items?.sku_code,
+  ])].sort((left, right) => (purchasesSort === "oldest" ? 1 : -1) * left.purchased_at.localeCompare(right.purchased_at));
+  const stockControlsChanged = Boolean(stockQuery) || stockFilter !== "all" || stockSort !== "latest";
+  const needsControlsChanged = Boolean(needsQuery) || needsFilter !== "all" || needsSort !== "target";
+  const purchasesControlsChanged = Boolean(purchasesQuery) || purchasesSort !== "newest";
+
   return (
     <>
       {error ? <div className="status status-warning" role="alert">{data ? "Menampilkan data terakhir. " : ""}{error} <button className="button-secondary" onClick={() => sessionChanged ? window.location.reload() : void refresh()} type="button">{sessionChanged ? "Muat ulang" : "Coba lagi"}</button></div> : null}
@@ -282,12 +328,31 @@ export default function MaterialsClient() {
         </article>
         <article className="card">
           <div className="section-heading"><div><p className="muted">Perencanaan operasional</p><h2>Kebutuhan bahan proyek</h2></div><span className="status status-info">{materialNeeds?.length ?? 0} item</span></div>
-          {materialNeeds?.length ? <div className="list">{materialNeeds.map((need) => (
+          {materialNeeds?.length ? <LocalListToolbar
+            countLabel="kebutuhan bahan"
+            displayCount={visibleNeeds.length}
+            filter={needsFilter}
+            filterLabel="Status"
+            filterOptions={[{ label: "Semua status", value: "all" }, ...materialNeedStatuses.map((status) => ({ label: materialNeedStatusLabels[status], value: status }))]}
+            onFilterChange={setNeedsFilter}
+            onQueryChange={setNeedsQuery}
+            onReset={() => { setNeedsQuery(""); setNeedsFilter("all"); setNeedsSort("target"); }}
+            onSortChange={setNeedsSort}
+            query={needsQuery}
+            queryLabel="Cari kebutuhan"
+            queryPlaceholder="Bahan, proyek, atau catatan"
+            resetDisabled={!needsControlsChanged}
+            sort={needsSort}
+            sortLabel="Urutkan target"
+            sortOptions={[{ label: "Target terdekat", value: "target" }, { label: "Target terjauh", value: "latest" }, { label: "Nama A–Z", value: "name" }]}
+            totalCount={materialNeeds.length}
+          /> : null}
+          {materialNeeds?.length && visibleNeeds.length ? <div className="list">{visibleNeeds.map((need) => (
             <div className="row" key={need.id}>
               <div><strong>{need.name}</strong><p className="muted">{need.projects?.name ?? "Proyek"}{need.quantity ? ` · ${Number(need.quantity)} ${need.unit ?? ""}` : ""}{need.target_date ? ` · target ${new Date(`${need.target_date}T00:00:00`).toLocaleDateString("id-ID")}` : ""}</p>{need.notes ? <p className="muted">{need.notes}</p> : null}</div>
               <MaterialNeedStatusForm needId={need.id} projectId={need.project_id} status={need.status} updatedAt={need.updated_at} name={need.name} />
             </div>
-          ))}</div> : <p className="muted">Belum ada kebutuhan bahan operasional.</p>}
+          ))}</div> : materialNeeds.length ? <p className="muted">Tidak ada kebutuhan bahan yang cocok dengan pencarian dan status.</p> : <p className="muted">Belum ada kebutuhan bahan operasional.</p>}
         </article>
       </section>
 
@@ -321,9 +386,28 @@ export default function MaterialsClient() {
             <h2>Stock sekarang</h2>
             <span className="status status-info">{balances.length} SKU</span>
           </div>
+          {items.length ? <LocalListToolbar
+            countLabel="SKU"
+            displayCount={visibleStockItems.length}
+            filter={stockFilter}
+            filterLabel="Ketersediaan"
+            filterOptions={[{ label: "Semua SKU", value: "all" }, { label: "Ada stock", value: "available" }, { label: "Stock habis", value: "empty" }]}
+            onFilterChange={setStockFilter}
+            onQueryChange={setStockQuery}
+            onReset={() => { setStockQuery(""); setStockFilter("all"); setStockSort("latest"); }}
+            onSortChange={setStockSort}
+            query={stockQuery}
+            queryLabel="Cari bahan"
+            queryPlaceholder="Nama, warna, atau kode SKU"
+            resetDisabled={!stockControlsChanged}
+            sort={stockSort}
+            sortLabel="Urutkan"
+            sortOptions={[{ label: "Urutan terbaru", value: "latest" }, { label: "Nama A–Z", value: "name" }, { label: "Stock terbanyak", value: "quantity-desc" }, { label: "Stock tersedikit", value: "quantity-asc" }]}
+            totalCount={items.length}
+          /> : null}
           {items.length > 0 ? (
             <div className="list">
-              {items.map((item) => {
+              {visibleStockItems.map((item) => {
                 const balance = stockForItem(item, balances);
 
                 return (
@@ -352,6 +436,9 @@ export default function MaterialsClient() {
           ) : (
             <p className="muted">Belum ada SKU bahan.</p>
           )}
+          {items.length > 0 && visibleStockItems.length === 0 ? (
+            <p className="muted">Tidak ada SKU yang cocok dengan pencarian dan filter stock.</p>
+          ) : null}
         </article>
 
         <article className="card">
@@ -359,9 +446,24 @@ export default function MaterialsClient() {
             <h2>Pembelian terbaru</h2>
             <span className="status status-info">{purchases.length} transaksi</span>
           </div>
+          {purchases.length ? <LocalListToolbar
+            countLabel="transaksi yang dimuat"
+            displayCount={visiblePurchases.length}
+            onQueryChange={setPurchasesQuery}
+            onReset={() => { setPurchasesQuery(""); setPurchasesSort("newest"); }}
+            onSortChange={setPurchasesSort}
+            query={purchasesQuery}
+            queryLabel="Cari pembelian"
+            queryPlaceholder="SKU bahan atau toko/supplier"
+            resetDisabled={!purchasesControlsChanged}
+            sort={purchasesSort}
+            sortLabel="Urutkan tanggal"
+            sortOptions={[{ label: "Terbaru", value: "newest" }, { label: "Terlama", value: "oldest" }]}
+            totalCount={purchases.length}
+          /> : null}
           {purchases.length > 0 ? (
             <div className="list">
-              {purchases.map((purchase) => (
+              {visiblePurchases.map((purchase) => (
                 <div className="row" key={purchase.id}>
                   <div>
                     <strong>
@@ -392,6 +494,9 @@ export default function MaterialsClient() {
           ) : (
             <p className="muted">Belum ada pembelian stock.</p>
           )}
+          {purchases.length > 0 && visiblePurchases.length === 0 ? (
+            <p className="muted">Tidak ada pembelian yang cocok dengan pencarian.</p>
+          ) : null}
         </article>
       </section>
       </> : null}
