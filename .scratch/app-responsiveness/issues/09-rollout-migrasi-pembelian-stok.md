@@ -53,3 +53,7 @@ Standards and Spec review found no remaining issues in the targeted migration im
 ### 2026-11-22 — Preflight branch disposable
 
 Runner mode read-only dijalankan tanpa `--apply` terhadap `codex-stock-retry-20261121` dengan koneksi langsung ke endpoint branch terverifikasi. Runner berhenti karena objek retry stok ada tanpa baris migrasi yang sesuai di registry. Query katalog dalam transaksi `READ ONLY` memastikan kolom request ID, unique index parsial, fungsi retry, dan fungsi owner-check tersedia; fungsi lama dan baru hanya dapat dipanggil oleh `ledger_runtime`, bukan `PUBLIC`. Definisi objek cocok dengan migrasi yang ditinjau, tetapi provenance dan registry branch tetap perlu direkonsiliasi. Tidak ada perubahan schema, registry, data, atau production.
+
+### 2026-11-22 — Preflight branch staging
+
+Mode default read-only juga dijalankan terhadap branch `ledger-migration-staging`. Preflight lulus: prasyarat runner tersedia dan fitur retry stok belum terpasang, sehingga target memenuhi kondisi awal untuk migrasi terarah. Transaksi hanya membaca katalog lalu rollback/commit tanpa DDL atau perubahan data. Lolos preflight bukan persetujuan untuk `--apply`; target dan aksi DDL tetap membutuhkan persetujuan maintainer.
