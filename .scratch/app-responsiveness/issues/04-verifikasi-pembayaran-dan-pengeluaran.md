@@ -21,3 +21,7 @@ Saldo, HPP, dan laba memakai angka server yang terkonfirmasi, retry tidak mengga
 ## Catatan verifikasi lanjutan (2026-11-22)
 
 Pada branch Neon disposable `codex-stock-retry-20261121`, pembayaran dan pengeluaran sintetis muncul pada daftar; Dashboard dan Laporan menampilkan total server yang berubah setelah konfirmasi. Revisit Pengeluaran melalui Laporan dalam rentang 30 detik tidak membuat permintaan `/api/expenses` kedua. Tabel Pembayaran dan Pengeluaran dapat digulir horizontal pada 390 × 844 untuk mencapai kolom terakhir dan tautan edit; pada 1440 × 900 kolom tampil tanpa scroll internal. Simulasi respons hilang dan menyelesaikan save saat form sudah dilepas masih terbuka; tidak ada data produksi yang diubah.
+
+### Audit sumber dan validasi ulang (2026-11-22)
+
+Form pembuatan pembayaran/pengeluaran mempertahankan ID request dan payload saat aksi berjalan. Jika respons sukses kembali setelah form dilepas, komponen menyimpan status selesai pada draft sesi; jika respons ambigu, pesan pemulihan mempertahankan isian yang sama untuk retry. Aksi server memeriksa record terkonfirmasi pada ID dan bisnis yang sama sebelum menerima retry. Ini adalah bukti source saja dan belum menutup verifikasi browser untuk respons hilang atau navigasi saat submit. Validasi penuh pada worktree saat ini lulus: 39 file / 144 tes, lint, typecheck, dan build.
