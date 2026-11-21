@@ -34,3 +34,7 @@ Sebanyak 20 rute publik, onboarding, daftar, dan formulir pembuatan dibuka read-
 ## Follow-up navigasi pemulihan (2026-11-22)
 
 Audit sumber menemukan lima tautan internal di pesan pemulihan proyek, onboarding bisnis, dan profil ukuran yang masih memuat ulang dokumen penuh. Semuanya kini memakai `AppLink` agar navigasi tetap di dalam App Router dan menampilkan indikator lokal. Typecheck, lint terarah, seluruh lint, 39 file / 144 tes, dan production build lulus. Browser read-only pada `/` dan `/signin` di 1440 × 900 serta 390 × 844 menunjukkan lebar dokumen sesuai viewport dan tanpa overlay global. State recovery yang memerlukan autentikasi tetap menunggu sesi QA nonproduction; tidak ada form atau data yang dikirim.
+
+## Audit optimistic locking (2026-11-22)
+
+Pencarian ulang seluruh sumber aplikasi menemukan 16 pemanggilan `.update(...)` langsung ke tabel; setiap query membatasi update dengan versi `updated_at` atau `xmin` pada baris yang sama. Tidak ditemukan direct update tanpa optimistic lock. Audit statis ini mendukung cakupan implementasi, sedangkan verifikasi konflik browser dua sesi tetap ditentukan per tiket.
