@@ -26,3 +26,7 @@ Verifikasi browser lintas alur belum lengkap: beberapa kegagalan refresh, isolas
 ## Follow-up filter dan tampilan kalender (2026-11-21)
 
 Kontrol filter yang tersedia di halaman data saat ini berada di Kalender. Dalam mode baca-saja pada desktop 1440 × 900, filter proyek `Konten Madeleine` dan PIC `Social Media Specialist` mengurangi jadwal November dari 43 menjadi 2. Setelah filter status `Planning` diterapkan, URL mempertahankan proyek, PIC, status, bulan, dan tanggal terpilih; memuat ulang URL memulihkan filter dan kedua jadwal. Urutan agenda tanggal yang dipilih mengikuti pengurutan lokal waktu lalu judul. Browser mobile 390 × 844 menunjukkan lebar konten 375 px tanpa overflow atau overlay. Data tetap hanya dibaca; tidak ada jadwal yang dibuat atau diubah.
+
+## Follow-up smoke test lintas rute (2026-11-22)
+
+Sebanyak 20 rute publik, onboarding, daftar, dan formulir pembuatan dibuka read-only pada 1440 × 900 dan 390 × 844. Semua rute menampilkan heading, lebar dokumen tidak melebihi lebar konten, tidak muncul overlay penuh, dan browser melaporkan nol warning/error. Tidak ada form yang dikirim. Ini menutup pemeriksaan render dan overflow dasar; tiket 02–08 tetap terbuka untuk skenario mutasi, koneksi lambat, konflik, retry, dan isolasi data, sedangkan rollout migrasi stok tetap berada di tiket 09.

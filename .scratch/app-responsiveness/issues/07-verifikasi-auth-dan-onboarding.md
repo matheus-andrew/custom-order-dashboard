@@ -16,3 +16,7 @@ Halaman sign-in, sign-up, reset password, verifikasi email, dan onboarding telah
 ## Selesai jika
 
 Submit memberi feedback lokal, retry onboarding tidak membuat bisnis ganda, dan navigasi publik tetap dapat digunakan saat rute memuat.
+
+## Follow-up audit rute read-only (2026-11-22)
+
+Rute `/`, `/signin`, `/signup`, `/reset-password`, `/check-email` dengan alamat dummy, dan `/onboarding` dirender pada 1440 × 900 serta 390 × 844. Semua heading tampil, lebar halaman sama dengan lebar konten, dan tidak terlihat overlay penuh. Tidak ada form yang dikirim atau email/kredensial yang diubah. Verifikasi layout dasar selesai; state tombol saat submit dan retry bisnis tetap memerlukan auth/database sandbox terisolasi.
