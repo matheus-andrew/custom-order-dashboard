@@ -24,6 +24,7 @@ const costingSchema = z.object({
   rentMultiplier: z.coerce.number().min(0),
   sellMultiplier: z.coerce.number().min(0),
   targetMarginPercent: z.coerce.number().min(0).max(99),
+  updatedAt: z.string().min(1),
 });
 
 const materialLineSchema = z.object({
@@ -82,12 +83,13 @@ export async function updateProjectCostingAction(formData: FormData) {
     rentMultiplier: formData.get("rentMultiplier"),
     sellMultiplier: formData.get("sellMultiplier"),
     targetMarginPercent: formData.get("targetMarginPercent"),
+    updatedAt: formData.get("updatedAt"),
   });
   const ledger = await createClient();
   if (!(await isFinanciallyTrackedProject(ledger, business.id, payload.projectId))) redirectWithError(payload.projectId, "HPP hanya tersedia untuk order finansial.");
   const fallback = projectPath(payload.projectId);
 
-  const { error } = await ledger
+  const { data, error } = await ledger
     .from("project_costings")
     .update({
       manual_rent_price: payload.manualRentPrice ?? null,
@@ -99,14 +101,47 @@ export async function updateProjectCostingAction(formData: FormData) {
     })
     .eq("business_id", business.id)
     .eq("id", payload.costingId)
-    .is("archived_at", null);
+    .eq("updated_at", payload.updatedAt)
+    .is("archived_at", null)
+    .select("updated_at")
+    .maybeSingle<{ updated_at: string }>();
 
   if (error) {
-    redirectWithError(payload.projectId, error.message);
+    return { ok: false as const, error: "Quotation belum tersimpan. Periksa koneksi dan coba lagi." };
+  }
+  if (!data) {
+    const { data: current, error: currentError } = await ledger.from("project_costings")
+      .select("updated_at, manual_rent_price, manual_sell_price, notes, rent_multiplier, sell_multiplier, target_margin_percent")
+      .eq("business_id", business.id).eq("id", payload.costingId).is("archived_at", null)
+      .maybeSingle<{ updated_at: string; manual_rent_price: number | null; manual_sell_price: number | null; notes: string | null; rent_multiplier: number; sell_multiplier: number; target_margin_percent: number }>();
+    if (currentError) return { ok: false as const, error: "Data quotation terbaru belum dapat dimuat. Coba lagi." };
+    const sameValues = current
+      && Number(current.rent_multiplier) === payload.rentMultiplier
+      && Number(current.sell_multiplier) === payload.sellMultiplier
+      && Number(current.target_margin_percent) === payload.targetMarginPercent
+      && (current.manual_rent_price === null ? payload.manualRentPrice === undefined : Number(current.manual_rent_price) === payload.manualRentPrice)
+      && (current.manual_sell_price === null ? payload.manualSellPrice === undefined : Number(current.manual_sell_price) === payload.manualSellPrice)
+      && (current.notes ?? "") === (payload.notes ?? "");
+    if (sameValues) {
+      revalidatePath(fallback);
+      revalidatePath("/dashboard");
+      revalidatePath("/projects");
+      revalidatePath("/reports");
+      return { ok: true as const, updatedAt: current.updated_at };
+    }
+    return {
+      ok: false as const,
+      conflict: true as const,
+      current,
+      error: current ? "Quotation sudah diubah. Periksa data terbaru sebelum menyimpan." : "Quotation tidak lagi tersedia.",
+    };
   }
 
   revalidatePath(fallback);
-  redirect(projectCostingFallback(payload.projectId));
+  revalidatePath("/dashboard");
+  revalidatePath("/projects");
+  revalidatePath("/reports");
+  return { ok: true as const, updatedAt: data.updated_at };
 }
 
 export async function addCostingMaterialLineAction(formData: FormData) {

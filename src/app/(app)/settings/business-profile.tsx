@@ -3,6 +3,8 @@
 import Image from "next/image";
 import { Check, CircleX, Pencil, Store, Upload, X } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useRefreshSessionResource } from "@/components/session-resource-provider";
 import { renameBusinessAction, saveBusinessPhoto } from "./actions";
 import styles from "./settings.module.css";
 
@@ -31,22 +33,33 @@ async function preparePhoto(file: File) {
   }
 }
 
-function PhotoEditor({ initialPhoto }: { initialPhoto: string | null }) {
-  const [photo, setPhoto] = useState(initialPhoto);
+type CurrentProfile = { name: string; photo_data: string | null; xmin: string };
+function PhotoEditor({ photo, onPhoto, version, onVersion }: { photo: string | null; onPhoto: (value: string | null) => void; version: string; onVersion: (value: string) => void }) {
+  const refresh = useRefreshSessionResource();
+  const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [conflict, setConflict] = useState<CurrentProfile | null>(null);
   const [message, setMessage] = useState("");
   const [pending, startUpload] = useTransition();
 
   function upload(file: File) {
+    setSelectedFile(file);
     setMessage("");
     startUpload(async () => {
       try {
         const data = new FormData();
         data.set("photo", await preparePhoto(file), "logo.webp");
+        data.set("version", version);
         const result = await saveBusinessPhoto(data);
-        if (result.photo) setPhoto(result.photo);
-        setMessage(result.error ?? "Foto bisnis berhasil diganti.");
+        if (result.ok) {
+          onPhoto(result.photo); onVersion(result.version); setSelectedFile(null); setConflict(null);
+          void refresh("/api/settings"); router.refresh(); setMessage("Foto bisnis berhasil diganti.");
+        } else {
+          setConflict("conflict" in result && result.conflict ? result.current ?? null : null);
+          setMessage(result.error);
+        }
       } catch (error) {
         setMessage(error instanceof PhotoInputError
           ? error.message : "Gambar gagal diproses. Coba pilih gambar lain.");
@@ -77,21 +90,29 @@ function PhotoEditor({ initialPhoto }: { initialPhoto: string | null }) {
           event.target.value = "";
           if (file) upload(file);
         }} />
-        <button className="button" type="button" disabled={pending} onClick={() => picker.current?.click()}>
+        {conflict ? <div role="alert"><p>{message}</p><p>Nama terbaru: {conflict.name}</p><p>{conflict.photo_data ? "Foto terbaru tersedia." : "Belum ada foto terbaru."}</p>
+          <button className="button-secondary" type="button" onClick={() => { onVersion(conflict.xmin); onPhoto(conflict.photo_data); setConflict(null); setMessage("Data terbaru dimuat. Periksa foto sebelum mencoba lagi."); }}>Muat data terbaru</button></div> : null}
+        <button className="button" type="button" disabled={pending || Boolean(conflict)} onClick={() => picker.current?.click()}>
           <Upload aria-hidden size={16} /> {pending ? "Menyimpan…" : "Unggah gambar"}
         </button>
-        <div role="status">{message}</div>
+        {!conflict && selectedFile ? <button className="button-secondary" type="button" disabled={pending} onClick={() => upload(selectedFile)}>Coba simpan foto</button> : null}
+        {!conflict ? <div role="status">{message}</div> : null}
       </dialog>
     </>
   );
 }
 
-type ProfileProps = { name: string; currency: string; photo: string | null; initiallyEditing: boolean };
+type ProfileProps = { name: string; currency: string; photo: string | null; initiallyEditing: boolean; initialVersion: string };
 
-export function BusinessProfile({ name, currency, photo, initiallyEditing }: ProfileProps) {
+export function BusinessProfile({ name, currency, photo, initiallyEditing, initialVersion }: ProfileProps) {
+  const refresh = useRefreshSessionResource();
+  const router = useRouter();
   const [editing, setEditing] = useState(initiallyEditing);
   const [notice, setNotice] = useState<{ text: string; failed: boolean } | null>(null);
   const [pending, startSave] = useTransition();
+  const [version, setVersion] = useState(initialVersion);
+  const [shownPhoto, setShownPhoto] = useState(photo);
+  const [conflict, setConflict] = useState<CurrentProfile | null>(null);
   const editButton = useRef<HTMLButtonElement>(null);
 
   function finishEditing() {
@@ -101,7 +122,7 @@ export function BusinessProfile({ name, currency, photo, initiallyEditing }: Pro
 
   return (
     <section className={styles.profile}>
-      <PhotoEditor initialPhoto={photo} />
+      <PhotoEditor photo={shownPhoto} onPhoto={setShownPhoto} version={version} onVersion={setVersion} />
       <div className={styles.heading}>
         <h2>Profil bisnis</h2>
         {!editing && <button type="button" ref={editButton} className={styles.link}
@@ -110,12 +131,19 @@ export function BusinessProfile({ name, currency, photo, initiallyEditing }: Pro
       <form onSubmit={event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
+        data.set("version", version);
         setNotice(null);
         startSave(async () => {
           try {
-            const error = await renameBusinessAction(data);
-            setNotice({ text: error ?? "Nama bisnis berhasil disimpan.", failed: Boolean(error) });
-            if (!error) finishEditing();
+            const result = await renameBusinessAction(data);
+            if (!result.ok) {
+              setConflict("conflict" in result && result.conflict ? result.current ?? null : null);
+              setNotice({ text: result.error, failed: true });
+              return;
+            }
+            setVersion(result.version); setConflict(null);
+            setNotice({ text: "Nama bisnis berhasil disimpan.", failed: false });
+            void refresh("/api/settings"); router.refresh(); finishEditing();
           } catch {
             setNotice({ text: "Nama bisnis gagal disimpan. Coba lagi.", failed: true });
           }
@@ -128,10 +156,11 @@ export function BusinessProfile({ name, currency, photo, initiallyEditing }: Pro
           <dt>Mata uang</dt><dd>{currency}</dd>
           <dt>Akses Anda</dt><dd>Pemilik</dd>
         </dl>
+        {conflict ? <div role="alert"><p>Profil terbaru: {conflict.name}. {conflict.photo_data ? "Foto terbaru tersedia." : "Belum ada foto."}</p><button className="button-secondary" type="button" onClick={() => { setVersion(conflict.xmin); setShownPhoto(conflict.photo_data); setConflict(null); setNotice({ text: "Data terbaru ditampilkan. Periksa nama sebelum menyimpan kembali.", failed: false }); void refresh("/api/settings"); }}>Muat data terbaru</button></div> : null}
         {editing && <div className={styles.editorActions}>
-          <button className={styles.saveName} disabled={pending} type="submit">{pending ? "Menyimpan…" : "Simpan nama"}</button>
+          <button className={styles.saveName} disabled={pending || Boolean(conflict)} type="submit">{pending ? "Menyimpan…" : "Simpan nama"}</button>
           <button className={styles.cancelName} disabled={pending} type="button"
-            onClick={() => { setNotice(null); finishEditing(); }}>Batal</button>
+            onClick={() => { setNotice(null); setConflict(null); finishEditing(); }}>Batal</button>
         </div>}
       </form>
       {notice && (

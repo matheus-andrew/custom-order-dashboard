@@ -76,6 +76,8 @@
     scrollbar-width: none;
   }
 
+  .childLinks[hidden] { display: none; }
+
   .navControl {
     display: flex;
     flex: 1 0 auto;

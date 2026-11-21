@@ -1,4 +1,4 @@
-import { ActionForm } from "@/components/action-form";
+import { VersionedTransactionForm } from "@/components/versioned-transaction-form";
 import { notFound } from "next/navigation";
 import {
   paymentTypeLabels,
@@ -8,7 +8,6 @@ import {
 import { MoneyInput } from "@/components/money-input";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { createClient } from "@/lib/neon/server";
-import { updatePaymentAction } from "../../actions";
 
 type EditPaymentPageProps = {
   params: Promise<{ id: string }>;
@@ -23,6 +22,7 @@ type PaymentEditRow = {
   payment_method: string | null;
   payment_type: PaymentType;
   project_id: string;
+  xmin: string;
 };
 
 type ProjectOption = {
@@ -43,7 +43,7 @@ export default async function EditPaymentPage({
     await Promise.all([
       ledger
         .from("payments")
-        .select("id, project_id, payment_type, amount, payment_method, paid_at, notes")
+        .select("id, project_id, payment_type, amount, payment_method, paid_at, notes, xmin")
         .eq("business_id", business.id)
         .eq("id", id)
         .single<PaymentEditRow>(),
@@ -74,7 +74,7 @@ export default async function EditPaymentPage({
         </div>
       </header>
 
-      <ActionForm className="card form-grid" action={updatePaymentAction}>
+      <VersionedTransactionForm kind="payments" initialVersion={payment.xmin} projects={projects ?? []}>
         <input name="paymentId" type="hidden" value={payment.id} />
 
         {query.error ? (
@@ -157,12 +157,7 @@ export default async function EditPaymentPage({
           />
         </div>
 
-        <div className="form-actions field-full">
-          <button className="button" type="submit">
-            Simpan Pembayaran
-          </button>
-        </div>
-      </ActionForm>
+      </VersionedTransactionForm>
     </>
   );
 }

@@ -1,5 +1,6 @@
 import { PublicHeader } from "@/components/public-header";
 import { ActionForm } from "@/components/action-form";
+import { PendingSubmitButton } from "@/components/pending-submit-button";
 import Link from "@/components/app-link";
 import { signUpAction } from "../actions";
 
@@ -15,7 +16,7 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
   return (
     <main className="auth-page">
       <PublicHeader />
-      <ActionForm className="auth-card" action={signUpAction}>
+      <ActionForm className="auth-card" action={signUpAction} changesSession blocking={false}>
         <h1>Buat akun owner</h1>
         <p>
           Mulai dengan satu bisnis Free. Staff, multi-business, dan laporan
@@ -51,9 +52,7 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
         </div>
 
         <div className="form-actions">
-          <button className="button" type="submit">
-            Buat Akun
-          </button>
+          <PendingSubmitButton className="button" pendingLabel="Membuat akun…">Buat Akun</PendingSubmitButton>
           <Link className="muted" href="/signin">
             Sudah punya akun? Masuk
           </Link>

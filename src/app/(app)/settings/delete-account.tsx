@@ -6,7 +6,7 @@ import type { OwnedBusiness } from "@/lib/neon/account-deletion";
 import { deleteAccountAction } from "./actions";
 import styles from "./settings.module.css";
 
-export function DeleteAccount({ businesses }: { businesses: OwnedBusiness[] }) {
+export function DeleteAccount({ businesses, disabled = false }: { businesses: OwnedBusiness[]; disabled?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const [confirmation, setConfirmation] = useState("");
@@ -16,7 +16,7 @@ export function DeleteAccount({ businesses }: { businesses: OwnedBusiness[] }) {
 
   return (
     <section className={styles.deleteAccount} aria-label="Penghapusan akun">
-      <button className={styles.deleteAccountTrigger} type="button" onClick={() => {
+      <button className={styles.deleteAccountTrigger} type="button" disabled={disabled} onClick={() => {
         setConfirmation("");
         if (password.current) password.current.value = "";
         dialog.current?.showModal();

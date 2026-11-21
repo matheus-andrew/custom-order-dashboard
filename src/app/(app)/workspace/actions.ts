@@ -46,7 +46,7 @@ const taskDetailsSchema = z.object({
   subline: z.string().trim().optional(),
   taskId: z.string().uuid(),
   title: z.string().trim().min(2),
-  workDates: z.string().optional(),
+  workDates: z.string().optional().refine((value) => !value || value.split(",").map((date) => date.trim()).filter(Boolean).every((date) => z.string().date().safeParse(date).success)),
 });
 
 const agendaSchema = z.object({
@@ -171,6 +171,13 @@ type SavedScheduleRow = {
   due_date?: string | Date;
   scheduled_at?: string | Date;
   scheduled_time?: string | null;
+  entry_type?: string;
+  notes?: string | null;
+  atelier_status?: string | null;
+  work_category?: string | null;
+  work_subline?: string | null;
+  start_date?: string | Date | null;
+  status?: string;
 };
 
 type ScheduleAccess = { business: { id: string }; ledger: Awaited<ReturnType<typeof createClient>> };
@@ -194,7 +201,7 @@ async function persistCalendarTask(formData: FormData, id: string, { business, l
   ]);
   if (!project || countError) return { error: countError ? "Pekerjaan gagal disimpan." : "Proyek tidak ditemukan." };
   const status = mapAtelierTaskStatus(payload.status);
-  const columns = "id, project_id, title, assigned_role, is_tentative, scheduled_dates, due_date";
+  const columns = "id, project_id, title, assigned_role, is_tentative, scheduled_dates, due_date, start_date, notes, atelier_status, work_category, work_subline, status";
   const inserted = await ledger.from("project_tasks").insert({
     id,
     assigned_role: payload.assignedRole || null,
@@ -215,6 +222,14 @@ async function persistCalendarTask(formData: FormData, id: string, { business, l
   const saved = inserted.data ?? (await ledger.from("project_tasks").select(columns)
     .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", id).maybeSingle<SavedScheduleRow>()).data;
   if (!saved) return { error: "Pekerjaan gagal disimpan. Silakan coba lagi." };
+  if (!inserted.data && (
+    saved.title !== payload.title || saved.assigned_role !== (payload.assignedRole || null) ||
+    saved.atelier_status !== payload.status || saved.status !== status || saved.is_tentative !== false ||
+    saved.work_category !== (payload.category || null) || saved.work_subline !== (payload.subline || null) ||
+    saved.notes !== (payload.notes || null) || !saved.due_date || toCalendarDateKey(saved.due_date) !== payload.dueDate ||
+    !saved.start_date || toCalendarDateKey(saved.start_date) !== (payload.startDate || payload.dueDate) ||
+    JSON.stringify((saved.scheduled_dates ?? []).map(toCalendarDateKey)) !== JSON.stringify(parseWorkDates(payload.workDates, payload.dueDate))
+  )) return { error: "Permintaan sebelumnya sudah tersimpan dengan isian berbeda. Periksa jadwal sebelum membuat perubahan baru." };
   revalidatePath("/projects");
   revalidatePath(`/projects/${payload.projectId}`);
   const dates = saved.scheduled_dates?.length ? saved.scheduled_dates : saved.due_date ? [saved.due_date] : [];
@@ -245,13 +260,17 @@ export async function updateCalendarTaskStatusAction(formData: FormData) {
     status: read(formData, "status"),
     taskId: read(formData, "taskId"),
   });
+  const updatedAt = read(formData, "updatedAt");
+  if (!updatedAt) redirectBack(`/projects/${payload.projectId}`, "Versi pekerjaan tidak tersedia. Muat ulang halaman.");
   const ledger = await createClient();
-  const { error } = await ledger.from("project_tasks").update({
+  const { data, error } = await ledger.from("project_tasks").update({
     atelier_status: payload.status,
     completed_at: mapAtelierTaskStatus(payload.status) === "done" ? new Date().toISOString().slice(0, 10) : null,
     status: mapAtelierTaskStatus(payload.status),
-  }).eq("business_id", business.id).eq("id", payload.taskId).eq("project_id", payload.projectId);
+  }).eq("business_id", business.id).eq("id", payload.taskId).eq("project_id", payload.projectId)
+    .eq("updated_at", updatedAt).select("updated_at").maybeSingle<{ updated_at: string }>();
   if (error) redirectBack(`/projects/${payload.projectId}`, error.message);
+  if (!data) redirectBack(`/projects/${payload.projectId}`, "Pekerjaan sudah diubah. Muat data terbaru sebelum menyimpan.");
   revalidatePath("/calendar");
   revalidatePath("/projects");
   revalidatePath(`/projects/${payload.projectId}`);
@@ -260,7 +279,7 @@ export async function updateCalendarTaskStatusAction(formData: FormData) {
 
 export async function updateCalendarTaskDetailsAction(formData: FormData) {
   const business = await requireCurrentBusiness();
-  const payload = taskDetailsSchema.parse({
+  const parsed = taskDetailsSchema.safeParse({
     assignedRole: read(formData, "assignedRole"),
     category: read(formData, "category"),
     dueDate: read(formData, "dueDate"),
@@ -273,9 +292,12 @@ export async function updateCalendarTaskDetailsAction(formData: FormData) {
     title: read(formData, "title"),
     workDates: read(formData, "workDates"),
   });
+  const updatedAt = read(formData, "updatedAt");
+  if (!parsed.success || !updatedAt) return { ok: false, error: "Periksa kembali pekerjaan, status, tanggal, dan versi data." };
+  const payload = parsed.data;
   const ledger = await createClient();
   const status = mapAtelierTaskStatus(payload.status);
-  const { error } = await ledger.from("project_tasks").update({
+  const { data, error } = await ledger.from("project_tasks").update({
     assigned_role: payload.assignedRole || null,
     atelier_status: payload.status,
     completed_at: status === "done" ? new Date().toISOString().slice(0, 10) : null,
@@ -287,12 +309,24 @@ export async function updateCalendarTaskDetailsAction(formData: FormData) {
     title: payload.title,
     work_category: payload.category || null,
     work_subline: payload.subline || null,
-  }).eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", payload.taskId);
-  if (error) redirectBack(`/projects/${payload.projectId}`, error.message);
+  }).eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", payload.taskId)
+    .eq("updated_at", updatedAt).select("updated_at").maybeSingle<{ updated_at: string }>();
+  if (error) return { ok: false, error: "Pekerjaan belum tersimpan. Periksa koneksi dan coba lagi." };
+  if (!data) {
+    const current = await ledger.from("project_tasks")
+      .select("updated_at, title, atelier_status, work_category, work_subline, assigned_role, start_date, due_date, scheduled_dates, notes")
+      .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", payload.taskId)
+      .maybeSingle<{ updated_at: string; title: string; atelier_status: string | null; work_category: string | null; work_subline: string | null; assigned_role: string | null; start_date: string | null; due_date: string | null; scheduled_dates: Array<string | Date> | null; notes: string | null }>();
+    if (current.error) return { ok: false, error: "Data terbaru belum dapat dimuat. Periksa koneksi dan coba lagi." };
+    if (!current.data) return { ok: false, conflict: true, error: "Pekerjaan tidak lagi tersedia." };
+    return { ok: false, conflict: true, updatedAt: current.data.updated_at,
+      current: { ...current.data, scheduled_dates: (current.data.scheduled_dates ?? []).map(toCalendarDateKey) },
+      error: "Pekerjaan sudah diubah. Periksa data terbaru sebelum menyimpan." };
+  }
   revalidatePath("/calendar");
   revalidatePath("/projects");
   revalidatePath(`/projects/${payload.projectId}`);
-  redirectBack(`/projects/${payload.projectId}`);
+  return { ok: true, updatedAt: data.updated_at };
 }
 
 export async function updateAtelierProjectStatusAction(formData: FormData) {
@@ -302,13 +336,26 @@ export async function updateAtelierProjectStatusAction(formData: FormData) {
     status: read(formData, "status"),
   });
   const ledger = await createClient();
-  const { error } = await ledger.from("projects").update({ atelier_status: payload.status })
-    .eq("business_id", business.id).eq("id", payload.projectId).eq("financial_tracking_enabled", false);
-  if (error) redirectBack(`/projects/${payload.projectId}`, error.message);
+  const updatedAt = read(formData, "updatedAt");
+  if (!updatedAt) return { ok: false, error: "Versi proyek tidak tersedia. Muat ulang halaman." };
+  const { data, error } = await ledger.from("projects").update({ atelier_status: payload.status })
+    .eq("business_id", business.id).eq("id", payload.projectId).eq("financial_tracking_enabled", false)
+    .eq("updated_at", updatedAt).select("updated_at").maybeSingle<{ updated_at: string }>();
+  if (error) return { ok: false, error: "Status belum tersimpan. Periksa koneksi dan coba lagi." };
+  if (!data) return currentProjectConflict(ledger, business.id, payload.projectId);
   revalidatePath("/calendar");
   revalidatePath("/projects");
   revalidatePath(`/projects/${payload.projectId}`);
-  redirectBack(`/projects/${payload.projectId}`);
+  return { ok: true, updatedAt: data.updated_at };
+}
+
+async function currentProjectConflict(ledger: Awaited<ReturnType<typeof createClient>>, businessId: string, projectId: string) {
+  const { data, error } = await ledger.from("projects").select("updated_at, name, atelier_status, atelier_type, atelier_group, atelier_stage, atelier_owner, atelier_workflow, notes")
+    .eq("business_id", businessId).eq("id", projectId).eq("financial_tracking_enabled", false)
+    .maybeSingle<{ updated_at: string; name: string; atelier_status: string | null; atelier_type: string | null; atelier_group: string | null; atelier_stage: string | null; atelier_owner: string | null; atelier_workflow: string | null; notes: string | null }>();
+  if (error) return { ok: false, error: "Data terbaru belum dapat dimuat. Periksa koneksi dan coba lagi." };
+  if (!data) return { ok: false, conflict: true, error: "Proyek tidak lagi tersedia." };
+  return { ok: false, conflict: true, updatedAt: data.updated_at, current: data, error: "Proyek sudah diubah. Periksa data terbaru sebelum menyimpan." };
 }
 
 export async function updateAtelierProjectDetailsAction(formData: FormData) {
@@ -324,7 +371,9 @@ export async function updateAtelierProjectDetailsAction(formData: FormData) {
     workflow: read(formData, "workflow"),
   });
   const ledger = await createClient();
-  const { error } = await ledger.from("projects").update({
+  const updatedAt = read(formData, "updatedAt");
+  if (!updatedAt) return { ok: false, error: "Versi proyek tidak tersedia. Muat ulang halaman." };
+  const { data, error } = await ledger.from("projects").update({
     atelier_group: payload.group || null,
     atelier_owner: payload.owner || null,
     atelier_stage: payload.stage || null,
@@ -333,12 +382,14 @@ export async function updateAtelierProjectDetailsAction(formData: FormData) {
     name: payload.name,
     notes: payload.notes || null,
     project_type: payload.type || null,
-  }).eq("business_id", business.id).eq("id", payload.projectId).eq("financial_tracking_enabled", false);
-  if (error) redirectBack(`/projects/${payload.projectId}`, error.message);
+  }).eq("business_id", business.id).eq("id", payload.projectId).eq("financial_tracking_enabled", false)
+    .eq("updated_at", updatedAt).select("updated_at").maybeSingle<{ updated_at: string }>();
+  if (error) return { ok: false, error: "Detail belum tersimpan. Periksa koneksi dan coba lagi." };
+  if (!data) return currentProjectConflict(ledger, business.id, payload.projectId);
   revalidatePath("/calendar");
   revalidatePath("/projects");
   revalidatePath(`/projects/${payload.projectId}`);
-  redirectBack(`/projects/${payload.projectId}`);
+  return { ok: true, updatedAt: data.updated_at };
 }
 
 async function persistCalendarAgenda(formData: FormData, id: string, { business, ledger }: ScheduleAccess): Promise<CalendarSaveResult> {
@@ -354,7 +405,7 @@ async function persistCalendarAgenda(formData: FormData, id: string, { business,
   });
   const { data: project } = await ledger.from("projects").select("atelier_status").eq("business_id", business.id).eq("id", payload.projectId).maybeSingle<{ atelier_status: string | null }>();
   if (!project) return { error: "Proyek tidak ditemukan." };
-  const columns = "id, project_id, title, assigned_role, is_tentative, scheduled_at, scheduled_time";
+  const columns = "id, project_id, title, assigned_role, is_tentative, scheduled_at, scheduled_time, entry_type, notes, status";
   const inserted = await ledger.from("project_timeline_entries").insert({
     id,
     assigned_role: payload.assignedRole || null,
@@ -372,6 +423,12 @@ async function persistCalendarAgenda(formData: FormData, id: string, { business,
   const saved = inserted.data ?? (await ledger.from("project_timeline_entries").select(columns)
     .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", id).maybeSingle<SavedScheduleRow>()).data;
   if (!saved?.scheduled_at) return { error: "Agenda gagal disimpan. Silakan coba lagi." };
+  if (!inserted.data && (
+    saved.title !== payload.title || saved.assigned_role !== (payload.assignedRole || null) ||
+    saved.is_tentative !== payload.isTentative || saved.entry_type !== payload.entryType || saved.status !== "scheduled" ||
+    saved.notes !== (payload.notes || null) || toCalendarDateKey(saved.scheduled_at) !== payload.scheduledAt ||
+    (saved.scheduled_time?.slice(0, 5) || null) !== (payload.scheduledTime?.slice(0, 5) || null)
+  )) return { error: "Permintaan sebelumnya sudah tersimpan dengan isian berbeda. Periksa agenda sebelum membuat perubahan baru." };
   revalidatePath("/projects");
   revalidatePath(`/projects/${payload.projectId}`);
   return { events: [{
@@ -408,9 +465,9 @@ export async function saveCalendarSchedule(kind: CalendarScheduleKind, id: strin
   }
 }
 
-export async function createDecisionAction(formData: FormData) {
+export async function createDecisionAction(formData: FormData): Promise<{ ok: boolean; error?: string }> {
   const business = await requireCurrentBusiness();
-  const payload = decisionSchema.parse({
+  const parsed = decisionSchema.safeParse({
     assignedTo: read(formData, "assignedTo"),
     notes: read(formData, "notes"),
     projectId: read(formData, "projectId"),
@@ -419,10 +476,15 @@ export async function createDecisionAction(formData: FormData) {
     targetDate: read(formData, "targetDate") || undefined,
     title: read(formData, "title"),
   });
+  const requestId = z.string().uuid().safeParse(read(formData, "requestId"));
+  if (!parsed.success || !requestId.success) return { ok: false, error: "Periksa kembali proyek, judul, dan tanggal keputusan." };
+  const payload = parsed.data;
   const ledger = await createClient();
-  const { data: project } = await ledger.from("projects").select("id").eq("business_id", business.id).eq("id", payload.projectId).maybeSingle();
-  if (!project) redirectBack("/decisions", "Proyek tidak ditemukan.");
-  const { error } = await ledger.from("project_decisions").insert({
+  const { data: project, error: projectError } = await ledger.from("projects").select("id").eq("business_id", business.id).eq("id", payload.projectId).maybeSingle();
+  if (projectError) return { ok: false, error: "Proyek belum dapat diperiksa. Periksa koneksi dan coba lagi." };
+  if (!project) return { ok: false, error: "Proyek tidak ditemukan." };
+  const record = {
+    id: requestId.data,
     assigned_to: payload.assignedTo || null,
     business_id: business.id,
     notes: payload.notes || null,
@@ -431,14 +493,24 @@ export async function createDecisionAction(formData: FormData) {
     status: payload.status,
     target_date: payload.targetDate || null,
     title: payload.title,
-  });
-  if (error) redirectBack("/decisions", error.message);
+  };
+  const { error } = await ledger.from("project_decisions").insert(record);
+  if (error) {
+    // A response may be lost after commit. Retry the same id only when its
+    // confirmed contents match the submitted draft in this business.
+    const existing = await ledger.from("project_decisions")
+      .select("id, business_id, project_id, title, assigned_to, reviewer_region, status, target_date, notes")
+      .eq("business_id", business.id).eq("id", requestId.data).maybeSingle<typeof record>();
+    if (!existing.data || Object.entries(record).some(([key, value]) => existing.data?.[key as keyof typeof record] !== value)) {
+      return { ok: false, error: "Keputusan belum dapat dipastikan tersimpan. Periksa koneksi dan coba lagi tanpa mengubah isian." };
+    }
+  }
   revalidatePath("/decisions");
   revalidatePath(`/projects/${payload.projectId}`);
-  redirectBack("/decisions");
+  return { ok: true };
 }
 
-export async function updateDecisionStatusAction(formData: FormData) {
+export async function updateDecisionStatusAction(formData: FormData): Promise<{ ok: boolean; conflict?: boolean; error?: string; updatedAt?: string; currentStatus?: string }> {
   const business = await requireCurrentBusiness();
   const payload = decisionStatusSchema.parse({
     decisionId: read(formData, "decisionId"),
@@ -446,17 +518,28 @@ export async function updateDecisionStatusAction(formData: FormData) {
     status: read(formData, "status"),
   });
   const ledger = await createClient();
-  const { error } = await ledger.from("project_decisions").update({ status: payload.status })
-    .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", payload.decisionId);
-  if (error) redirectBack("/decisions", error.message);
+  const updatedAt = read(formData, "updatedAt");
+  if (!updatedAt) return { ok: false, error: "Versi keputusan tidak tersedia. Muat ulang halaman." };
+  const { data, error } = await ledger.from("project_decisions").update({ status: payload.status })
+    .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", payload.decisionId)
+    .eq("updated_at", updatedAt).select("updated_at").maybeSingle<{ updated_at: string }>();
+  if (error) return { ok: false, error: "Keputusan belum tersimpan. Periksa koneksi dan coba lagi." };
+  if (!data) {
+    const current = await ledger.from("project_decisions").select("updated_at, status")
+      .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", payload.decisionId)
+      .maybeSingle<{ updated_at: string; status: string }>();
+    if (current.error) return { ok: false, error: "Data terbaru belum dapat dimuat. Coba lagi." };
+    return { ok: false, conflict: true, updatedAt: current.data?.updated_at, currentStatus: current.data?.status,
+      error: "Keputusan sudah berubah atau tidak lagi tersedia. Muat data terbaru sebelum menyimpan." };
+  }
   revalidatePath("/decisions");
   revalidatePath(`/projects/${payload.projectId}`);
-  redirectBack("/decisions");
+  return { ok: true, updatedAt: data.updated_at };
 }
 
-export async function createMaterialNeedAction(formData: FormData) {
+export async function createMaterialNeedAction(formData: FormData): Promise<{ ok: boolean; error?: string }> {
   const business = await requireCurrentBusiness();
-  const payload = materialNeedSchema.parse({
+  const parsed = materialNeedSchema.safeParse({
     name: read(formData, "name"),
     notes: read(formData, "notes"),
     projectId: read(formData, "projectId"),
@@ -465,10 +548,15 @@ export async function createMaterialNeedAction(formData: FormData) {
     targetDate: read(formData, "targetDate") || undefined,
     unit: read(formData, "unit"),
   });
+  const requestId = z.string().uuid().safeParse(read(formData, "requestId"));
+  if (!parsed.success || !requestId.success) return { ok: false, error: "Periksa kembali proyek, bahan, jumlah, dan tanggal." };
+  const payload = parsed.data;
   const ledger = await createClient();
-  const { data: project } = await ledger.from("projects").select("id").eq("business_id", business.id).eq("id", payload.projectId).maybeSingle();
-  if (!project) redirectBack("/materials", "Proyek tidak ditemukan.");
-  const { error } = await ledger.from("project_material_needs").insert({
+  const { data: project, error: projectError } = await ledger.from("projects").select("id").eq("business_id", business.id).eq("id", payload.projectId).maybeSingle();
+  if (projectError) return { ok: false, error: "Proyek belum dapat diperiksa. Periksa koneksi dan coba lagi." };
+  if (!project) return { ok: false, error: "Proyek tidak ditemukan." };
+  const record = {
+    id: requestId.data,
     business_id: business.id,
     name: payload.name,
     notes: payload.notes || null,
@@ -477,65 +565,107 @@ export async function createMaterialNeedAction(formData: FormData) {
     status: payload.status,
     target_date: payload.targetDate || null,
     unit: payload.unit || null,
-  });
-  if (error) redirectBack("/materials", error.message);
+  };
+  const { error } = await ledger.from("project_material_needs").insert(record);
+  if (error) {
+    const existing = await ledger.from("project_material_needs").select("id, business_id, project_id, name, notes, quantity, status, target_date, unit")
+      .eq("business_id", business.id).eq("id", requestId.data).maybeSingle<typeof record>();
+    if (!existing.data || Object.entries(record).some(([key, value]) => {
+      const current = existing.data?.[key as keyof typeof record];
+      return key === "quantity" && current != null && value != null ? Number(current) !== Number(value) : current !== value;
+    })) return { ok: false, error: "Kebutuhan bahan belum dapat dipastikan tersimpan. Periksa koneksi dan coba lagi tanpa mengubah isian." };
+  }
   revalidatePath("/materials");
   revalidatePath(`/projects/${payload.projectId}`);
-  redirectBack("/materials");
+  return { ok: true };
 }
 
-export async function updateMaterialNeedStatusAction(formData: FormData) {
+export async function updateMaterialNeedStatusAction(formData: FormData): Promise<{ ok: boolean; conflict?: boolean; error?: string; updatedAt?: string; currentStatus?: string }> {
   const business = await requireCurrentBusiness();
   const payload = materialNeedStatusSchema.parse({
     needId: read(formData, "needId"),
     projectId: read(formData, "projectId"),
     status: read(formData, "status"),
   });
+  const updatedAt = read(formData, "updatedAt");
+  if (!updatedAt) return { ok: false, error: "Versi kebutuhan bahan tidak tersedia. Muat ulang halaman." };
   const ledger = await createClient();
-  const { error } = await ledger.from("project_material_needs").update({ status: payload.status })
-    .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", payload.needId);
-  if (error) redirectBack("/materials", error.message);
+  const { data, error } = await ledger.from("project_material_needs").update({ status: payload.status })
+    .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", payload.needId)
+    .eq("updated_at", updatedAt).select("updated_at").maybeSingle<{ updated_at: string }>();
+  if (error) return { ok: false, error: "Kebutuhan bahan belum tersimpan. Periksa koneksi dan coba lagi." };
+  if (!data) {
+    const current = await ledger.from("project_material_needs").select("updated_at, status")
+      .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", payload.needId)
+      .maybeSingle<{ updated_at: string; status: string }>();
+    if (current.error) return { ok: false, error: "Data terbaru belum dapat dimuat. Coba lagi." };
+    return { ok: false, conflict: true, updatedAt: current.data?.updated_at, currentStatus: current.data?.status,
+      error: "Kebutuhan bahan sudah berubah atau tidak lagi tersedia. Muat data terbaru sebelum menyimpan." };
+  }
   revalidatePath("/materials");
   revalidatePath(`/projects/${payload.projectId}`);
-  redirectBack("/materials");
+  return { ok: true, updatedAt: data.updated_at };
 }
 
 export async function createProjectQualityCheckAction(formData: FormData) {
   const business = await requireCurrentBusiness();
-  const payload = qualityCheckSchema.parse({
+  const parsed = qualityCheckSchema.safeParse({
     notes: read(formData, "notes"),
     projectId: read(formData, "projectId"),
     title: read(formData, "title"),
   });
+  const requestId = z.string().uuid().safeParse(read(formData, "requestId"));
+  if (!parsed.success || !requestId.success) return { ok: false, error: "Periksa kembali nama pemeriksaan dan proyek." };
+  const payload = parsed.data;
   const ledger = await createClient();
+  const project = await ledger.from("projects").select("id").eq("business_id", business.id).eq("id", payload.projectId).maybeSingle();
+  if (project.error) return { ok: false, error: "Proyek belum dapat diperiksa. Coba lagi." };
+  if (!project.data) return { ok: false, error: "Proyek tidak ditemukan." };
   const { data: existing, error: countError } = await ledger.from("project_quality_checks")
-    .select("id").eq("business_id", business.id).eq("project_id", payload.projectId).order("sort_order", { ascending: false }).limit(1).returns<Array<{ id: string }>>();
-  if (countError) redirectBack(`/projects/${payload.projectId}`, countError.message);
-  const { error } = await ledger.from("project_quality_checks").insert({
+    .select("sort_order").eq("business_id", business.id).eq("project_id", payload.projectId).order("sort_order", { ascending: false }).limit(1).returns<Array<{ sort_order: number }>>();
+  if (countError) return { ok: false, error: "Urutan pemeriksaan belum dapat dimuat. Coba lagi." };
+  const record = {
+    id: requestId.data,
     business_id: business.id,
     notes: payload.notes || null,
     project_id: payload.projectId,
-    sort_order: (existing?.length ?? 0) + 1,
     title: payload.title,
-  });
-  if (error) redirectBack(`/projects/${payload.projectId}`, error.message);
+  };
+  const { error } = await ledger.from("project_quality_checks").insert({ ...record, sort_order: Number(existing?.[0]?.sort_order ?? 0) + 1 });
+  if (error) {
+    const saved = await ledger.from("project_quality_checks").select("id, business_id, project_id, title, notes")
+      .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", requestId.data).maybeSingle<typeof record>();
+    if (!saved.data || Object.entries(record).some(([key, value]) => saved.data?.[key as keyof typeof record] !== value)) return { ok: false, error: "Pemeriksaan belum dapat dipastikan tersimpan. Periksa koneksi dan coba lagi tanpa mengubah isian." };
+  }
   revalidatePath(`/projects/${payload.projectId}`);
-  redirectBack(`/projects/${payload.projectId}`);
+  return { ok: true };
 }
 
 export async function updateProjectQualityCheckAction(formData: FormData) {
   const business = await requireCurrentBusiness();
-  const payload = qualityCheckStatusSchema.parse({
+  const parsed = qualityCheckStatusSchema.safeParse({
     projectId: read(formData, "projectId"),
     qualityCheckId: read(formData, "qualityCheckId"),
     status: read(formData, "status"),
   });
+  const updatedAt = read(formData, "updatedAt");
+  if (!parsed.success || !updatedAt) return { ok: false, error: "Periksa status dan versi pemeriksaan." };
+  const payload = parsed.data;
   const ledger = await createClient();
-  const { error } = await ledger.from("project_quality_checks").update({ status: payload.status })
-    .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", payload.qualityCheckId);
-  if (error) redirectBack(`/projects/${payload.projectId}`, error.message);
+  const { data, error } = await ledger.from("project_quality_checks").update({ status: payload.status })
+    .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", payload.qualityCheckId)
+    .eq("updated_at", updatedAt).select("updated_at").maybeSingle<{ updated_at: string }>();
+  if (error) return { ok: false, error: "Pemeriksaan belum tersimpan. Periksa koneksi dan coba lagi." };
+  if (!data) {
+    const current = await ledger.from("project_quality_checks").select("updated_at, status")
+      .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", payload.qualityCheckId)
+      .maybeSingle<{ updated_at: string; status: string }>();
+    if (current.error) return { ok: false, error: "Data terbaru belum dapat dimuat. Coba lagi." };
+    return { ok: false, conflict: true, updatedAt: current.data?.updated_at, currentStatus: current.data?.status,
+      error: "Pemeriksaan sudah berubah atau tidak lagi tersedia. Muat data terbaru sebelum menyimpan." };
+  }
   revalidatePath(`/projects/${payload.projectId}`);
-  redirectBack(`/projects/${payload.projectId}`);
+  return { ok: true, updatedAt: data.updated_at };
 }
 
 export async function saveMonthlyPlanningNotes(formData: FormData) {
@@ -551,17 +681,60 @@ export async function saveMonthlyPlanningNotes(formData: FormData) {
   const payload = parsed.data;
   const month = `${payload.month}-01`;
   const notes = { focus: payload.focus || "", notes: payload.notes || "" };
+  const expectedUpdatedAt = read(formData, "updatedAt");
+  type MonthlyNotesRow = { focus: string; notes: string; updated_at: string };
   const { data: current, error: selectError } = await ledger.from("monthly_planning_notes")
-    .select("id").eq("business_id", business.id).eq("month", month).maybeSingle();
+    .select("id, focus, notes, updated_at").eq("business_id", business.id).eq("month", month)
+    .maybeSingle<{ id: string } & MonthlyNotesRow>();
   if (selectError) return { error: "Catatan gagal disimpan. Silakan coba lagi.", status: 500 };
-  const result = current
-    ? await ledger.from("monthly_planning_notes").update(notes)
-      .eq("business_id", business.id).eq("id", current.id)
-    : await ledger.from("monthly_planning_notes").insert({
-      business_id: business.id, month, ...notes,
-    });
-  if (result.error) return { error: "Catatan gagal disimpan. Silakan coba lagi.", status: 500 };
+  const readCurrent = async () => ledger.from("monthly_planning_notes")
+    .select("focus, notes, updated_at").eq("business_id", business.id).eq("month", month)
+    .maybeSingle<MonthlyNotesRow>();
+  const responseNotes = (row: MonthlyNotesRow) => ({ focus: row.focus, notes: row.notes, updatedAt: row.updated_at });
+  const sameNotes = (row: Pick<MonthlyNotesRow, "focus" | "notes">) => row.focus === notes.focus && row.notes === notes.notes;
+
+  if (current && !expectedUpdatedAt) {
+    return { error: "Catatan bulan ini sudah ada. Muat data terbaru sebelum menyimpan.", status: 409, conflict: true, current: responseNotes(current) };
+  }
+  if (!current && expectedUpdatedAt) {
+    return { error: "Catatan bulan ini tidak lagi tersedia. Periksa data terbaru sebelum menyimpan.", status: 409, conflict: true, current: null };
+  }
+
+  if (current) {
+    const { data, error } = await ledger.from("monthly_planning_notes").update(notes)
+      .eq("business_id", business.id).eq("id", current.id).eq("updated_at", expectedUpdatedAt)
+      .select("focus, notes, updated_at").maybeSingle<MonthlyNotesRow>();
+    if (error) return { error: "Catatan gagal disimpan. Silakan coba lagi.", status: 500 };
+    if (data) {
+      revalidatePath("/calendar");
+      return { notes: responseNotes(data) };
+    }
+    const latest = await readCurrent();
+    if (latest.error) return { error: "Data catatan terbaru belum dapat dimuat. Coba lagi.", status: 500 };
+    if (latest.data && sameNotes(latest.data)) {
+      revalidatePath("/calendar");
+      return { notes: responseNotes(latest.data) };
+    }
+    return { error: "Catatan bulan ini sudah diubah. Periksa data terbaru sebelum menyimpan.", status: 409, conflict: true, current: latest.data ? responseNotes(latest.data) : null };
+  }
+
+  const inserted = await ledger.from("monthly_planning_notes").insert({ business_id: business.id, month, ...notes })
+    .select("focus, notes, updated_at").maybeSingle<MonthlyNotesRow>();
+  if (!inserted.error && inserted.data) {
+    revalidatePath("/calendar");
+    return { notes: responseNotes(inserted.data) };
+  }
+  const latest = await readCurrent();
+  if (latest.error) return { error: "Catatan gagal disimpan. Silakan coba lagi.", status: 500 };
+  if (latest.data && sameNotes(latest.data)) {
+    revalidatePath("/calendar");
+    return { notes: responseNotes(latest.data) };
+  }
+  if (latest.data) {
+    return { error: "Catatan bulan ini sudah diubah. Periksa data terbaru sebelum menyimpan.", status: 409, conflict: true, current: responseNotes(latest.data) };
+  }
+  if (inserted.error) return { error: "Catatan gagal disimpan. Silakan coba lagi.", status: 500 };
   revalidatePath("/calendar");
-  return { notes };
+  return { error: "Catatan gagal dikonfirmasi. Silakan coba lagi.", status: 500 };
 }
 

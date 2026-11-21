@@ -1,11 +1,13 @@
 "use client";
 
 import { ActionForm } from "@/components/action-form";
+import { PendingSubmitButton } from "@/components/pending-submit-button";
 import { signOutAction } from "@/app/(auth)/actions";
 
 import Link from "@/components/app-link";
 import Image from "next/image";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
 import {
   BarChart3,
   BriefcaseBusiness,
@@ -23,6 +25,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { useEndSession } from "@/components/session-resource-provider";
 import type { MemberRole } from "@/lib/business-context";
 import styles from "./app-shell.module.css";
 
@@ -55,6 +58,26 @@ const ownerNavigation = [
 ];
 
 const settingsNavigation = { href: "/settings", icon: Settings, label: "Pengaturan" };
+
+function WarmNavigation({ role }: { role: MemberRole }) {
+  const router = useRouter();
+
+  useEffect(() => {
+    let cancelled = false;
+    const routes = ["/calendar", "/projects", "/clients", "/decisions", "/materials", "/payments", "/expenses", ...(role === "owner" ? ["/dashboard", "/reports"] : [])];
+    const timers = routes.map((route, index) => window.setTimeout(() => {
+      const warm = () => {
+        if (!cancelled) router.prefetch(route, { kind: PrefetchKind.AUTO, onInvalidate: warm });
+      };
+      warm();
+    }, 500 + index * 800));
+    return () => {
+      cancelled = true;
+      timers.forEach(window.clearTimeout);
+    };
+  }, [role, router]);
+  return null;
+}
 
 function matchesRoute(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -96,9 +119,9 @@ function MobileNavigation({ pathname, role }: { pathname: string; role: MemberRo
   return (
     <nav ref={navigation} className={styles.mobileNavigation} aria-label="Navigasi ruang kerja">
       <div id="mobile-navigation-links" className={styles.submenu} data-group={open} hidden={!current}>
-        {current && (
-          <div className={styles.childLinks} aria-label={current.label} role="group">
-            {current.links.map(({ href, icon: Icon, label }) => (
+        {groups.map((group, index) => (
+          <div key={group.label} hidden={open !== index} className={styles.childLinks} aria-label={group.label} role="group">
+            {group.links.map(({ href, icon: Icon, label }) => (
               <Link
                 key={href}
                 href={href}
@@ -111,7 +134,7 @@ function MobileNavigation({ pathname, role }: { pathname: string; role: MemberRo
               </Link>
             ))}
           </div>
-        )}
+        ))}
       </div>
       <div className={styles.groups}>
         {groups.map(({ label, icon: Icon }, index) => (
@@ -248,6 +271,7 @@ export function AppShell({
   userName: string | null;
 }) {
   const pathname = usePathname();
+  const endSession = useEndSession();
   const isCollapsed = useSyncExternalStore(
     subscribeToSidebarUpdates,
     getStoredSidebarState,
@@ -267,6 +291,7 @@ export function AppShell({
 
   return (
     <div className={`app-shell ${isCollapsed ? "app-shell-collapsed" : ""}`}>
+      <WarmNavigation role={role} />
       <aside className="sidebar">
         <div className="brand">
           <span className="brand-mark" aria-hidden>
@@ -325,8 +350,8 @@ export function AppShell({
           </div>
           <div className="topbar-actions">
             <ThemeToggle compact />
-            <ActionForm action={signOutAction}>
-              <button className="button-secondary" type="submit">Keluar</button>
+            <ActionForm action={signOutAction} blocking={false}>
+              <PendingSubmitButton className="button-secondary" onClick={endSession} pendingLabel="Keluar…">Keluar</PendingSubmitButton>
             </ActionForm>
           </div>
         </header>

@@ -1,0 +1,19 @@
+# 03: Verifikasi Klien dan Bahan
+
+**Status:** ready-for-agent
+
+**Blocked by:** Tidak ada.
+
+Klien dan Bahan menggunakan snapshot sesi, refresh latar, dan penyimpanan draft. Penyimpanan stok tetap memakai alur lama pada database yang belum memiliki migrasi pembelian idempoten.
+
+## Pekerjaan
+
+- Pada data terisolasi, simpan klien, SKU, dan kebutuhan bahan; pastikan hasil terkonfirmasi muncul di daftar dan cache diperbarui.
+- Uji retry identik dan input berubah untuk setiap pembuatan, termasuk saat formulir ditinggalkan ketika simpan berjalan.
+- Uji status kebutuhan bahan bersamaan, akses lintas bisnis, error refresh, dan tombol retry.
+- Verifikasi dialog stok legacy dan mode pembelian dengan request ID pada aplikasi/database terisolasi yang memiliki migrasi.
+- Periksa tampilan dan interaksi pada 1440 × 900 dan 390 × 844; catat jumlah request awal, revisit, kedaluwarsa, dan invalidasi.
+
+## Selesai jika
+
+Tidak ada duplikasi atau kebocoran bisnis, perubahan saldo/stok hanya muncul dari respons server yang dikonfirmasi, dan error serta retry bisa dipulihkan di desktop dan mobile.

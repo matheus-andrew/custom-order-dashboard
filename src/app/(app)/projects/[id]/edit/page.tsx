@@ -1,4 +1,4 @@
-import { ActionForm } from "@/components/action-form";
+import { UpdateProjectForm } from "@/components/update-project-form";
 import { notFound } from "next/navigation";
 import {
   projectStatusLabels,
@@ -18,7 +18,6 @@ import type { CostingLineStatus, MaterialUnit } from "@/domain/project-costing";
 import type { ExpenseCategory } from "@/domain/transaction-types";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { createClient } from "@/lib/neon/server";
-import { updateProjectAction } from "../../actions";
 
 type EditProjectPageProps = {
   params: Promise<{ id: string }>;
@@ -34,6 +33,7 @@ type ProjectEditRow = {
   project_type: string | null;
   quoted_amount: number;
   status: ProjectStatus;
+  updated_at: string;
 };
 
 type StockBalanceOptionRow = {
@@ -55,6 +55,7 @@ type ProjectCostingRow = {
   rent_multiplier: number;
   sell_multiplier: number;
   target_margin_percent: number;
+  updated_at: string;
 };
 
 type CostingMaterialLineRow = {
@@ -101,7 +102,7 @@ export default async function EditProjectPage({
     ledger
       .from("projects")
       .select(
-        "id, name, project_type, status, quoted_amount, estimated_cost_amount, deadline_date, notes",
+        "id, name, project_type, status, quoted_amount, estimated_cost_amount, deadline_date, notes, updated_at",
       )
       .eq("business_id", business.id)
       .eq("id", id)
@@ -116,7 +117,7 @@ export default async function EditProjectPage({
       .returns<StockBalanceOptionRow[]>(),
     ledger
       .from("project_costings")
-      .select("id, rent_multiplier, sell_multiplier, target_margin_percent, notes")
+      .select("id, rent_multiplier, sell_multiplier, target_margin_percent, notes, updated_at")
       .eq("business_id", business.id)
       .eq("project_id", id)
       .is("archived_at", null)
@@ -240,8 +241,7 @@ export default async function EditProjectPage({
         </div>
       </header>
 
-      <ActionForm className="card form-grid" action={updateProjectAction}>
-        <input name="projectId" type="hidden" value={project.id} />
+      <UpdateProjectForm initialCostingVersion={projectCosting?.updated_at ?? ""} initialVersion={project.updated_at} projectId={project.id}>
 
         {query.error ? (
           <p className="status status-danger field-full">{query.error}</p>
@@ -313,6 +313,7 @@ export default async function EditProjectPage({
           initialCostLines={initialCostLines}
           initialMaterialLines={initialMaterialLines}
           initialMode={shouldOpenQuotation || hasQuotationLines ? "quotation" : "manual"}
+          draftKey={`project:update:${project.id}`}
           readonlyCostLines={readonlyCostLines}
           readonlyMaterialLines={readonlyMaterialLines}
           stockOptions={stockOptions}
@@ -329,11 +330,8 @@ export default async function EditProjectPage({
         </div>
 
         <div className="form-actions field-full">
-          <button className="button" type="submit">
-            Simpan Perubahan
-          </button>
         </div>
-      </ActionForm>
+      </UpdateProjectForm>
     </>
   );
 }

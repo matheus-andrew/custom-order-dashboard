@@ -1,5 +1,4 @@
-import { ActionForm } from "@/components/action-form";
-import { createClientAction } from "../actions";
+import { CreateClientForm } from "@/components/create-client-form";
 
 type NewClientPageProps = {
   searchParams: Promise<{ error?: string }>;
@@ -19,7 +18,7 @@ export default async function NewClientPage({
         </div>
       </header>
 
-      <ActionForm className="card form-grid" action={createClientAction}>
+      <CreateClientForm>
         {params.error ? (
           <p className="status status-danger field-full">{params.error}</p>
         ) : null}
@@ -44,12 +43,7 @@ export default async function NewClientPage({
           <textarea className="textarea" id="notes" name="notes" />
         </div>
 
-        <div className="form-actions field-full">
-          <button className="button" type="submit">
-            Simpan Klien
-          </button>
-        </div>
-      </ActionForm>
+      </CreateClientForm>
     </>
   );
 }

@@ -35,7 +35,7 @@ type AgendaRow = {
   title: string | null;
 };
 
-type MonthNoteRow = { focus: string; id: string; month: string; notes: string };
+type MonthNoteRow = { focus: string; id: string; month: string; notes: string; updated_at: string };
 
 export async function readCalendarMonth(businessId: string, month: string, ledger?: Awaited<ReturnType<typeof createClient>>): Promise<CalendarMonth> {
   ledger ??= await createClient();
@@ -46,7 +46,7 @@ export async function readCalendarMonth(businessId: string, month: string, ledge
       .eq("business_id", businessId).order("due_date", { ascending: true }).returns<TaskRow[]>(),
     ledger.from("project_timeline_entries").select("id, project_id, title, entry_type, scheduled_at, scheduled_time, assigned_role, status, is_tentative")
       .eq("business_id", businessId).order("scheduled_at", { ascending: true }).returns<AgendaRow[]>(),
-    ledger.from("monthly_planning_notes").select("id, month, focus, notes")
+    ledger.from("monthly_planning_notes").select("id, month, focus, notes, updated_at")
       .eq("business_id", businessId).eq("month", `${month}-01`).maybeSingle<MonthNoteRow>(),
   ]);
   const error = projectsResult.error ?? tasksResult.error ?? agendaResult.error ?? notesResult.error;
@@ -95,6 +95,10 @@ export async function readCalendarMonth(businessId: string, month: string, ledge
     projects: projects.map(({ id, name, atelier_status }) => ({ id, name, atelier_status })),
     roleOptions,
     events,
-    notes: notesResult.data,
+    notes: notesResult.data ? {
+      focus: notesResult.data.focus,
+      notes: notesResult.data.notes,
+      updatedAt: notesResult.data.updated_at,
+    } : null,
   };
 }

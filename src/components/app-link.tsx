@@ -2,12 +2,10 @@
 
 import NextLink, { useLinkStatus } from "next/link";
 import type { ComponentProps } from "react";
-import { usePendingOverlay } from "@/components/pending-overlay";
 
 function LinkStatus() {
   const { pending } = useLinkStatus();
-  usePendingOverlay(pending);
-  return null;
+  return pending ? <span className="link-pending"><span aria-hidden="true" className="link-pending-indicator" /><span className="visually-hidden" role="status">Memuat halaman…</span></span> : null;
 }
 
 export default function AppLink({ children, ...props }: ComponentProps<typeof NextLink>) {

@@ -1,5 +1,6 @@
 import { PublicHeader } from "@/components/public-header";
 import { ActionForm } from "@/components/action-form";
+import { PendingSubmitButton } from "@/components/pending-submit-button";
 import Link from "@/components/app-link";
 import { requestPasswordReset, resetPassword } from "../actions";
 
@@ -12,7 +13,7 @@ export default async function ResetPasswordPage({
   return (
     <main className="auth-page">
       <PublicHeader />
-      <ActionForm className="auth-card" action={token ? resetPassword : requestPasswordReset}>
+      <ActionForm className="auth-card" action={token ? resetPassword : requestPasswordReset} blocking={false}>
         <h1>{token ? "Buat password baru" : "Reset password"}</h1>
         {error && <p className="status status-danger">Reset gagal. Minta tautan baru.</p>}
         {sent && <p>Jika email terdaftar, cek kotak masuk untuk tautan reset.</p>}
@@ -28,7 +29,7 @@ export default async function ResetPasswordPage({
             <input className="input" id="email" name="email" type="email" required />
           </>
         )}
-        <button className="button" type="submit">{token ? "Simpan" : "Kirim tautan reset"}</button>
+        <PendingSubmitButton className="button" pendingLabel={token ? "Menyimpan…" : "Mengirim…"}>{token ? "Simpan" : "Kirim tautan reset"}</PendingSubmitButton>
         <Link href="/signin">Kembali ke halaman masuk</Link>
       </ActionForm>
     </main>

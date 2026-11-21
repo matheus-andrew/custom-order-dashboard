@@ -1,29 +1,13 @@
-import { requireCurrentBusiness } from "@/lib/business-context";
-import { createClient } from "@/lib/neon/server";
+"use client";
+
 import Link from "@/components/app-link";
+import { useSessionResource } from "@/components/session-resource-provider";
+import type { ClientListSnapshot } from "@/domain/client-snapshot";
 import styles from "./clients.module.css";
 
-type ClientRow = {
-  created_at: string;
-  email: string | null;
-  id: string;
-  name: string;
-  phone: string | null;
-};
-
-export default async function ClientsPage() {
-  const business = await requireCurrentBusiness();
-  const ledger = await createClient();
-  const { data: clients, error } = await ledger
-    .from("clients")
-    .select("id, name, phone, email, created_at")
-    .eq("business_id", business.id)
-    .order("created_at", { ascending: false })
-    .returns<ClientRow[]>();
-
-  if (error) {
-    throw new Error(error.message);
-  }
+export default function ClientsPage() {
+  const { data, loading, error, sessionChanged, refresh } = useSessionResource<ClientListSnapshot>("/api/clients");
+  const clients = data ?? [];
 
   return (
     <>
@@ -34,7 +18,9 @@ export default async function ClientsPage() {
         </Link>
       </header>
 
-      <section className="table-shell">
+      {error ? <div className="status status-warning" role="alert">{data ? "Menampilkan data terakhir. " : ""}{error} <button className="button-secondary" onClick={() => sessionChanged ? window.location.reload() : void refresh()} type="button">{sessionChanged ? "Muat ulang" : "Coba lagi"}</button></div> : null}
+      {!data && !error ? <p role="status">Memuat klien…</p> : null}
+      {data ? <section className="table-shell" aria-busy={loading}>
         {clients.length > 0 ? (
           <table className={`data-table ${styles.table}`} role="table">
             <thead className={styles.tableHead} role="rowgroup">
@@ -79,7 +65,7 @@ export default async function ClientsPage() {
             </p>
           </div>
         )}
-      </section>
+      </section> : null}
     </>
   );
 }

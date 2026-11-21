@@ -1,4 +1,4 @@
-import { ActionForm } from "@/components/action-form";
+import { VersionedTransactionForm } from "@/components/versioned-transaction-form";
 import { notFound } from "next/navigation";
 import {
   expenseCategories,
@@ -8,7 +8,6 @@ import {
 import { MoneyInput } from "@/components/money-input";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { createClient } from "@/lib/neon/server";
-import { updateExpenseAction } from "../../actions";
 
 type EditExpensePageProps = {
   params: Promise<{ id: string }>;
@@ -23,6 +22,7 @@ type ExpenseEditRow = {
   paid_to: string | null;
   project_id: string;
   spent_at: string;
+  xmin: string;
 };
 
 type ProjectOption = {
@@ -43,7 +43,7 @@ export default async function EditExpensePage({
     await Promise.all([
       ledger
         .from("expenses")
-        .select("id, project_id, category, amount, paid_to, spent_at, notes")
+        .select("id, project_id, category, amount, paid_to, spent_at, notes, xmin")
         .eq("business_id", business.id)
         .eq("id", id)
         .single<ExpenseEditRow>(),
@@ -74,7 +74,7 @@ export default async function EditExpensePage({
         </div>
       </header>
 
-      <ActionForm className="card form-grid" action={updateExpenseAction}>
+      <VersionedTransactionForm kind="expenses" initialVersion={expense.xmin} projects={projects ?? []}>
         <input name="expenseId" type="hidden" value={expense.id} />
 
         {query.error ? (
@@ -157,12 +157,7 @@ export default async function EditExpensePage({
           />
         </div>
 
-        <div className="form-actions field-full">
-          <button className="button" type="submit">
-            Simpan Pengeluaran
-          </button>
-        </div>
-      </ActionForm>
+      </VersionedTransactionForm>
     </>
   );
 }

@@ -5,6 +5,7 @@ import { PicSelect } from "@/components/pic-select";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, FormEvent, MouseEvent } from "react";
 import { calendarLocation, calendarMonthTitle } from "@/domain/calendar";
+import { picColorForRole, picColors } from "@/domain/pic-colors";
 import type { CalendarEvent, CalendarFilters, CalendarLocation, CalendarMonth, CalendarSaveResult, CalendarScheduleKind } from "@/domain/calendar";
 import {
   atelierTaskStatuses,
@@ -60,18 +61,6 @@ function eventStatusLabel(status: string) {
   return status === "done" ? projectTaskStatusLabels.done : status;
 }
 
-function picColor(role: string | null): CSSProperties | undefined {
-  const name = role?.trim().toLowerCase();
-  if (!name) return undefined;
-
-  // Hash the PIC so its color survives month changes and filtering.
-  let hash = 2166136261;
-  for (const character of name) {
-    hash = Math.imul(hash ^ (character.codePointAt(0) ?? 0), 16777619);
-  }
-  return { "--calendar-pic-accent": `hsl(${(hash >>> 0) % 360} 65% 47%)` } as CSSProperties;
-}
-
 export function CalendarInteractions({
   initialLocation,
   initialMonth,
@@ -86,7 +75,8 @@ export function CalendarInteractions({
   const confirmedWrites = useRef<CalendarEvent[][]>([]);
   const confirmedNotes = useRef(new Map<string, NonNullable<CalendarMonth["notes"]>>());
   const notesRequests = useRef(new Set<string>());
-  const [notesStatus, setNotesStatus] = useState<Record<string, { pending?: boolean; error?: string; saved?: boolean }>>({});
+  const [notesStatus, setNotesStatus] = useState<Record<string, { pending?: boolean; error?: string; saved?: boolean; current?: NonNullable<CalendarMonth["notes"]> | null }>>({});
+  const notesForm = useRef<HTMLFormElement>(null);
   const [pendingDrafts, setPendingDrafts] = useState<ScheduleDraft[]>([]);
   const [failedDrafts, setFailedDrafts] = useState<ScheduleDraft[]>([]);
   const [restoredDraft, setRestoredDraft] = useState<ScheduleDraft | null>(null);
@@ -97,6 +87,11 @@ export function CalendarInteractions({
   const monthTitle = calendarMonthTitle(month);
   const snapshot = snapshots[month];
   const { projects, roleOptions } = snapshot ?? initialMonth;
+  const roleColors = picColors([...roleOptions, ...pendingDrafts.flatMap(({ event }) => event.role ? [event.role] : [])]);
+  function picColor(role: string | null): CSSProperties | undefined {
+    const color = picColorForRole(roleColors, role);
+    return color ? { "--calendar-pic-accent": color } as CSSProperties : undefined;
+  }
   const [createDate, setCreateDate] = useState<string | null>(null);
   const [createMode, setCreateMode] = useState<"task" | "agenda">("task");
   const [taskDueDate, setTaskDueDate] = useState(today);
@@ -263,17 +258,41 @@ export function CalendarInteractions({
     setNotesStatus((status) => ({ ...status, [month]: { pending: true } }));
     try {
       const response = await fetch("/api/calendar", { method: "POST", body });
-      const result: { notes?: NonNullable<CalendarMonth["notes"]>; error?: string } = await response.json();
-      if (!response.ok || !result.notes) throw new Error(result.error ?? "Catatan gagal disimpan.");
+      const result: { notes?: NonNullable<CalendarMonth["notes"]>; error?: string; conflict?: boolean; current?: NonNullable<CalendarMonth["notes"]> | null } = await response.json();
+      if (!response.ok || !result.notes) {
+        if (result.conflict) {
+          setNotesStatus((status) => ({ ...status, [month]: { error: result.error ?? "Catatan sudah berubah. Periksa versi terbaru sebelum menyimpan.", current: result.current ?? null } }));
+          return;
+        }
+        throw new Error(result.error ?? "Catatan gagal disimpan.");
+      }
       const notes = result.notes;
       confirmedNotes.current.set(month, notes);
       setSnapshots((current) => current[month] ? { ...current, [month]: { ...current[month], notes } } : current);
+      const version = notesForm.current?.elements.namedItem("updatedAt");
+      if (version instanceof HTMLInputElement) version.value = notes.updatedAt;
       setNotesStatus((status) => ({ ...status, [month]: { saved: true } }));
     } catch (error) {
       setNotesStatus((status) => ({ ...status, [month]: { error: error instanceof Error ? error.message : "Catatan gagal disimpan." } }));
     } finally {
       notesRequests.current.delete(month);
     }
+  }
+
+  function loadLatestNotes() {
+    const latest = notesStatus[month]?.current ?? null;
+    const form = notesForm.current;
+    if (!form) return;
+    const focus = form.elements.namedItem("focus");
+    const notes = form.elements.namedItem("notes");
+    const version = form.elements.namedItem("updatedAt");
+    if (focus instanceof HTMLInputElement) focus.value = latest?.focus ?? "";
+    if (notes instanceof HTMLTextAreaElement) notes.value = latest?.notes ?? "";
+    if (version instanceof HTMLInputElement) version.value = latest?.updatedAt ?? "";
+    if (latest) confirmedNotes.current.set(month, latest);
+    else confirmedNotes.current.delete(month);
+    setSnapshots((current) => current[month] ? { ...current, [month]: { ...current[month], notes: latest } } : current);
+    setNotesStatus((status) => ({ ...status, [month]: {} }));
   }
 
   function getMonthHref(targetMonth: string, targetDate = selectedDate) {
@@ -464,20 +483,29 @@ export function CalendarInteractions({
             </span>
             <span aria-hidden="true" className="calendar-notes-chevron">⌄</span>
           </summary>
-          <form className="form-stack" method="post" onSubmit={(event) => void saveNotes(event)}>
+          <form ref={notesForm} className="form-stack" method="post" onSubmit={(event) => void saveNotes(event)} onChange={() => {
+            setNotesStatus((status) => ({ ...status, [month]: { ...status[month], saved: false } }));
+          }}>
             <input name="month" type="hidden" value={month} />
+            <input name="updatedAt" type="hidden" value={snapshot.notes?.updatedAt ?? ""} readOnly />
             <label className="field">
               <span>Fokus bulan ini</span>
-              <input className="input" defaultValue={snapshot.notes?.focus ?? ""} name="focus" placeholder="Contoh: finalisasi fitting prewedding" />
+              <input className="input" defaultValue={snapshot.notes?.focus ?? ""} disabled={notesStatus[month]?.pending} name="focus" placeholder="Contoh: finalisasi fitting prewedding" />
             </label>
             <label className="field">
               <span>Catatan</span>
-              <textarea className="input" defaultValue={snapshot.notes?.notes ?? ""} name="notes" rows={3} />
+              <textarea className="input" defaultValue={snapshot.notes?.notes ?? ""} disabled={notesStatus[month]?.pending} name="notes" rows={3} />
             </label>
             <button className="button-secondary" disabled={notesStatus[month]?.pending} type="submit">
               {notesStatus[month]?.pending ? "Menyimpan…" : "Simpan catatan"}
             </button>
             {notesStatus[month]?.error ? <p className="muted" role="alert">{notesStatus[month].error}</p> : null}
+            {notesStatus[month] && Object.prototype.hasOwnProperty.call(notesStatus[month], "current") ? <div className="status status-warning">
+              <strong>Versi terbaru dari server</strong>
+              <p>Fokus: {notesStatus[month].current?.focus || "—"}</p>
+              <p>Catatan: {notesStatus[month].current?.notes || "—"}</p>
+              <button className="button-secondary compact-button" onClick={loadLatestNotes} type="button">Muat versi terbaru</button>
+            </div> : null}
             {notesStatus[month]?.saved ? <p className="muted" role="status">Catatan tersimpan.</p> : null}
           </form>
         </details>

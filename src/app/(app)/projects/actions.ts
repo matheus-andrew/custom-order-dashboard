@@ -13,11 +13,13 @@ import {
 import { projectStatuses } from "@/domain/project-status";
 import { expenseCategories } from "@/domain/transaction-types";
 import { requireCurrentBusiness } from "@/lib/business-context";
-import { createClient } from "@/lib/neon/server";
+import { createClient, getLedgerAccess } from "@/lib/neon/server";
+import { withProfileTransaction } from "@/lib/neon/database";
 
 const estimationModes = ["manual", "quotation"] as const;
 
 const projectSchema = z.object({
+  requestId: z.string().uuid(),
   clientId: z.string().uuid(),
   deadlineDate: z.string().optional(),
   estimatedCostAmount: z.coerce.number().min(0).optional(),
@@ -88,14 +90,12 @@ type PreparedQuotation = {
   quotedAmount: number;
 };
 
+class ProjectCreateValidationError extends Error {}
+
 type SavedQuotationLines = {
   costLines?: Array<{ amount: number }>;
   materialLines?: Array<{ lineCost: number }>;
 };
-
-function redirectWithError(path: string, message: string): never {
-  redirect(`${path}?error=${encodeURIComponent(message)}`);
-}
 
 function parseQuotationPayload(value: string | undefined) {
   if (!value) {
@@ -124,10 +124,12 @@ async function prepareQuotation({
   payload,
   savedLines = {},
   ledger,
+  stockBalances,
 }: {
   businessId: string;
   payload: QuotationPayload;
   savedLines?: SavedQuotationLines;
+  stockBalances?: Array<{ average_unit_cost: number; material_item_id: string; unit: MaterialUnit }>;
   // The project uses an untyped Supabase client, so keep this helper local.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ledger: any;
@@ -151,8 +153,9 @@ async function prepareQuotation({
     string,
     { average_unit_cost: number; material_item_id: string; unit: MaterialUnit }
   >();
+  let resolvedBalances = stockBalances;
 
-  if (materialIds.length > 0) {
+  if (materialIds.length > 0 && !resolvedBalances) {
     const { data: balances, error } = await ledger
       .from("material_stock_balances")
       .select("material_item_id, unit, average_unit_cost")
@@ -163,11 +166,15 @@ async function prepareQuotation({
       throw new Error(error.message);
     }
 
-    for (const balance of (balances ?? []) as Array<{
+    resolvedBalances = (balances ?? []) as Array<{
       average_unit_cost: number;
       material_item_id: string;
       unit: MaterialUnit;
-    }>) {
+    }>;
+  }
+
+  if (materialIds.length > 0) {
+    for (const balance of resolvedBalances ?? []) {
       if (!materialUnits.includes(balance.unit)) {
         throw new Error("Unit SKU bahan tidak valid.");
       }
@@ -243,125 +250,10 @@ async function prepareQuotation({
   };
 }
 
-async function createProjectCosting({
-  businessId,
-  prepared,
-  projectId,
-  projectName,
-  ledger,
-}: {
-  businessId: string;
-  prepared: PreparedQuotation;
-  projectId: string;
-  projectName: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ledger: any;
-}) {
-  const { data: costing, error: costingError } = await ledger
-    .from("project_costings")
-    .insert({
-      business_id: businessId,
-      notes: prepared.payload.notes || null,
-      project_id: projectId,
-      rent_multiplier: prepared.payload.rentMultiplier,
-      sell_multiplier: prepared.payload.sellMultiplier,
-      status: "draft",
-      target_margin_percent: prepared.payload.targetMarginPercent,
-      title: `Quotation ${projectName}`,
-    })
-    .select("id")
-    .single();
-
-  if (costingError || !costing) {
-    throw new Error(costingError?.message ?? "Quotation proyek gagal dibuat.");
-  }
-
-  await replaceDraftQuotationLines({
-    businessId,
-    costingId: (costing as { id: string }).id,
-    prepared,
-    ledger,
-  });
-}
-
-async function replaceDraftQuotationLines({
-  businessId,
-  costingId,
-  prepared,
-  ledger,
-}: {
-  businessId: string;
-  costingId: string;
-  prepared: PreparedQuotation;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ledger: any;
-}) {
-  const { error: deleteMaterialError } = await ledger
-    .from("project_costing_material_lines")
-    .delete()
-    .eq("business_id", businessId)
-    .eq("costing_id", costingId)
-    .eq("status", "draft");
-
-  if (deleteMaterialError) {
-    throw new Error(deleteMaterialError.message);
-  }
-
-  const { error: deleteCostError } = await ledger
-    .from("project_costing_cost_lines")
-    .delete()
-    .eq("business_id", businessId)
-    .eq("costing_id", costingId)
-    .eq("status", "draft");
-
-  if (deleteCostError) {
-    throw new Error(deleteCostError.message);
-  }
-
-  if (prepared.materialLines.length > 0) {
-    const { error } = await ledger.from("project_costing_material_lines").insert(
-      prepared.materialLines.map((line) => ({
-      business_id: businessId,
-      costing_id: costingId,
-      description: line.description || null,
-      manual_material_name: line.manualMaterialName || null,
-      material_item_id: line.materialItemId,
-      purchase_lot_id: null,
-      status: "draft",
-        unit: line.unit,
-        unit_cost_snapshot: line.unitCostSnapshot,
-        used_quantity: line.usedQuantity,
-      })),
-    );
-
-    if (error) {
-      throw new Error(error.message);
-    }
-  }
-
-  if (prepared.costLines.length > 0) {
-    const { error } = await ledger.from("project_costing_cost_lines").insert(
-      prepared.costLines.map((line) => ({
-        amount: line.amount,
-        business_id: businessId,
-        category: line.category,
-        costing_id: costingId,
-        label: line.label,
-        notes: line.notes || null,
-        paid_to: line.paidTo || null,
-        status: "draft",
-      })),
-    );
-
-    if (error) {
-      throw new Error(error.message);
-    }
-  }
-}
-
 export async function createProjectAction(formData: FormData) {
   const business = await requireCurrentBusiness();
   const parsedProject = projectSchema.safeParse({
+    requestId: formData.get("requestId"),
     clientId: formData.get("clientId"),
     deadlineDate: formData.get("deadlineDate"),
     estimatedCostAmount: formData.get("estimatedCostAmount"),
@@ -375,87 +267,119 @@ export async function createProjectAction(formData: FormData) {
   });
 
   if (!parsedProject.success) {
-    redirectWithError("/projects/new", "Data proyek belum lengkap.");
+    return { ok: false as const, error: "Data proyek belum lengkap." };
   }
 
   const payload = parsedProject.data;
   const ledger = await createClient();
+  const quotationDraft = payload.estimationMode === "quotation"
+    ? (() => {
+        try { return parseQuotationPayload(payload.quotationPayload); }
+        catch (error) { return error instanceof Error ? error : new Error("Quotation tidak valid."); }
+      })()
+    : null;
+  if (quotationDraft instanceof Error) return { ok: false as const, error: quotationDraft.message };
+  let preparedQuotation: PreparedQuotation | null = null;
   let quotedAmount = payload.quotedAmount ?? 0;
   let estimatedCostAmount = payload.estimatedCostAmount ?? 0;
-  let preparedQuotation: PreparedQuotation | null = null;
 
-  if (payload.estimationMode === "quotation") {
-    try {
-      preparedQuotation = await prepareQuotation({
-        businessId: business.id,
-        payload: parseQuotationPayload(payload.quotationPayload),
-        ledger,
-      });
-      quotedAmount = preparedQuotation.quotedAmount;
-      estimatedCostAmount = preparedQuotation.estimatedCostAmount;
-    } catch (error) {
-      redirectWithError(
-        "/projects/new",
-        error instanceof Error ? error.message : "Quotation tidak valid.",
+  const access = await getLedgerAccess();
+  if ("redirectTo" in access) redirect(access.redirectTo);
+
+  let existingProjectId: string | null = null;
+  try {
+    await withProfileTransaction(access.profileId, async (database) => {
+      const existing = await database.query(
+        "select id from public.projects where id = $1 and business_id = $2",
+        [payload.requestId, business.id],
       );
-    }
-  }
-
-  const { data: createdProject, error } = await ledger
-    .from("projects")
-    .insert({
-      business_id: business.id,
-      client_id: payload.clientId,
-      deadline_date: payload.deadlineDate || null,
-      estimated_cost_amount: estimatedCostAmount,
-      name: payload.name,
-      notes: payload.notes || null,
-      project_type: payload.projectType || null,
-      quoted_amount: quotedAmount,
-      status: payload.status,
-    })
-    .select("id")
-    .single<{ id: string }>();
-
-  if (error) {
-    redirect(`/projects/new?error=${encodeURIComponent(error.message)}`);
-  }
-
-  if (createdProject) {
-    const { error: tasksError } = await ledger.from("project_tasks").insert(
-      defaultProjectTasks.map((title, index) => ({
-        business_id: business.id,
-        project_id: createdProject.id,
-        sort_order: index + 1,
-        title,
-      })),
-    );
-
-    if (tasksError) {
-      redirect(`/projects/new?error=${encodeURIComponent(tasksError.message)}`);
-    }
-
-    if (preparedQuotation) {
-      try {
-        await createProjectCosting({
-          businessId: business.id,
-          prepared: preparedQuotation,
-          projectId: createdProject.id,
-          projectName: payload.name,
-          ledger,
+      if (existing.rows.length) {
+        existingProjectId = existing.rows[0].id as string;
+        return;
+      }
+      // Check the client in the selected business as well as relying on RLS.
+      const client = await database.query(
+        "select id from public.clients where id = $1 and business_id = $2",
+        [payload.clientId, business.id],
+      );
+      if (!client.rows.length) throw new ProjectCreateValidationError("Klien tidak ditemukan.");
+      if (quotationDraft) {
+        const materialIds = Array.from(new Set(quotationDraft.materialLines
+          .filter((line) => line.source === "stock")
+          .map((line) => line.materialItemId)));
+        const balances = materialIds.length
+          ? (await database.query(
+              `select material_item_id, unit, average_unit_cost
+               from public.material_stock_balances
+               where business_id = $1 and material_item_id = any($2::uuid[])
+               for share`, [business.id, materialIds],
+            )).rows as Array<{ average_unit_cost: number; material_item_id: string; unit: MaterialUnit }>
+          : [];
+        preparedQuotation = await prepareQuotation({
+          businessId: business.id, payload: quotationDraft, ledger, stockBalances: balances,
         });
-      } catch (quotationError) {
-        redirectWithError(
-          "/projects/new",
-          quotationError instanceof Error
-            ? quotationError.message
-            : "Quotation proyek gagal disimpan.",
+        quotedAmount = preparedQuotation.quotedAmount;
+        estimatedCostAmount = preparedQuotation.estimatedCostAmount;
+      }
+      const result = await database.query(
+        `insert into public.projects
+          (id, business_id, client_id, deadline_date, estimated_cost_amount, name,
+           notes, project_type, quoted_amount, status)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
+        [payload.requestId, business.id, payload.clientId, payload.deadlineDate || null,
+          estimatedCostAmount, payload.name, payload.notes || null,
+          payload.projectType || null, quotedAmount, payload.status],
+      );
+      const projectId = result.rows[0].id as string;
+      for (const [index, title] of defaultProjectTasks.entries()) {
+        await database.query(
+          "insert into public.project_tasks (business_id, project_id, sort_order, title) values ($1,$2,$3,$4)",
+          [business.id, projectId, index + 1, title],
         );
       }
-    }
+      if (preparedQuotation) {
+        const quotation = preparedQuotation;
+        const costing = await database.query(
+          `insert into public.project_costings
+            (business_id, notes, project_id, rent_multiplier, sell_multiplier, status, target_margin_percent, title)
+           values ($1,$2,$3,$4,$5,'draft',$6,$7) returning id`,
+          [business.id, quotation.payload.notes || null, projectId,
+            quotation.payload.rentMultiplier, quotation.payload.sellMultiplier,
+            quotation.payload.targetMarginPercent, `Quotation ${payload.name}`],
+        );
+        const costingId = costing.rows[0].id as string;
+        for (const line of quotation.materialLines) {
+          await database.query(
+            `insert into public.project_costing_material_lines
+              (business_id, costing_id, description, manual_material_name, material_item_id,
+               purchase_lot_id, status, unit, unit_cost_snapshot, used_quantity)
+             values ($1,$2,$3,$4,$5,null,'draft',$6,$7,$8)`,
+            [business.id, costingId, line.description || null, line.manualMaterialName || null,
+              line.materialItemId, line.unit, line.unitCostSnapshot, line.usedQuantity],
+          );
+        }
+        for (const line of quotation.costLines) {
+          await database.query(
+            `insert into public.project_costing_cost_lines
+              (business_id, costing_id, amount, category, label, notes, paid_to, status)
+             values ($1,$2,$3,$4,$5,$6,$7,'draft')`,
+            [business.id, costingId, line.amount, line.category, line.label,
+              line.notes || null, line.paidTo || null],
+          );
+        }
+      }
+    });
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : "Proyek gagal disimpan.", uncertain: !(error instanceof ProjectCreateValidationError) };
   }
 
-  redirect("/projects");
+  if (existingProjectId) {
+    return { ok: false as const, duplicate: true as const, projectId: existingProjectId, error: "Permintaan ini sudah membuat proyek. Periksa proyek tersebut sebelum mencoba lagi." };
+  }
+
+  revalidatePath("/projects");
+  revalidatePath(`/projects/${payload.requestId}`);
+  return { ok: true as const, projectId: payload.requestId };
 }
 
 const updateProjectSchema = z.object({
@@ -465,6 +389,8 @@ const updateProjectSchema = z.object({
   name: z.string().min(2),
   notes: z.string().optional(),
   projectId: z.string().uuid(),
+  version: z.string().min(1),
+  costingVersion: z.string().refine((value) => value === "" || Number.isFinite(Date.parse(value))),
   projectType: z.string().optional(),
   quotationPayload: z.string().optional(),
   quotedAmount: z.coerce.number().min(0).optional(),
@@ -480,150 +406,157 @@ export async function updateProjectAction(formData: FormData) {
     name: formData.get("name"),
     notes: formData.get("notes"),
     projectId: formData.get("projectId"),
+    version: formData.get("version"),
+    costingVersion: formData.get("costingVersion")?.toString() ?? "",
     projectType: formData.get("projectType"),
     quotationPayload: formData.get("quotationPayload"),
     quotedAmount: formData.get("quotedAmount"),
     status: formData.get("status"),
   });
 
-  if (!parsedProject.success) {
-    redirectWithError("/projects", "Data proyek belum lengkap.");
-  }
-
+  if (!parsedProject.success) return { ok: false as const, error: "Data proyek belum lengkap.", uncertain: false };
   const payload = parsedProject.data;
   const ledger = await createClient();
-  let quotedAmount = payload.quotedAmount ?? 0;
-  let estimatedCostAmount = payload.estimatedCostAmount ?? 0;
-  let preparedQuotation: PreparedQuotation | null = null;
-  let costingId: string | null = null;
+  const access = await getLedgerAccess();
+  if ("redirectTo" in access) redirect(access.redirectTo);
+  let conflictProject: { version: string; name: string; status: string; quotedAmount: number; estimatedCostAmount: number } | null = null;
+  let conflictCosting: { version: string; notes: string | null; rentMultiplier: number; sellMultiplier: number; targetMarginPercent: number } | null | undefined;
 
-  if (payload.estimationMode === "quotation") {
-    try {
-      const { data: ensuredCostingId, error: ensureCostingError } =
-        await ledger.rpc("ensure_project_costing", {
-          target_project_id: payload.projectId,
-        });
-
-      if (ensureCostingError || !ensuredCostingId) {
-        throw new Error(
-          ensureCostingError?.message ?? "Quotation proyek tidak ditemukan.",
-        );
+  try {
+    await withProfileTransaction(access.profileId, async (database) => {
+      const current = await database.query(
+        "select id, updated_at::text as updated_at, name, status, quoted_amount, estimated_cost_amount from public.projects where id = $1 and business_id = $2 for update",
+        [payload.projectId, business.id],
+      );
+      if (!current.rows.length) throw new ProjectCreateValidationError("Proyek tidak ditemukan.");
+      const currentVersion = current.rows[0].updated_at as string;
+      if (currentVersion !== payload.version) {
+        conflictProject = { version: currentVersion, name: current.rows[0].name as string,
+          status: current.rows[0].status as string, quotedAmount: Number(current.rows[0].quoted_amount),
+          estimatedCostAmount: Number(current.rows[0].estimated_cost_amount) };
+        return;
       }
 
-      costingId = String(ensuredCostingId);
+      let preparedQuotation: PreparedQuotation | null = null;
+      let costingId: string | null = null;
+      let quotedAmount = payload.quotedAmount ?? 0;
+      let estimatedCostAmount = payload.estimatedCostAmount ?? 0;
 
-      const [
-        { data: savedMaterialLines, error: savedMaterialError },
-        { data: savedCostLines, error: savedCostError },
-      ] = await Promise.all([
-        ledger
-          .from("project_costing_material_lines")
-          .select("line_cost")
-          .eq("business_id", business.id)
-          .eq("costing_id", costingId)
-          .eq("status", "saved")
-          .returns<Array<{ line_cost: number }>>(),
-        ledger
-          .from("project_costing_cost_lines")
-          .select("amount")
-          .eq("business_id", business.id)
-          .eq("costing_id", costingId)
-          .eq("status", "saved")
-          .returns<Array<{ amount: number }>>(),
-      ]);
-
-      if (savedMaterialError || savedCostError) {
-        throw new Error(
-          savedMaterialError?.message ?? savedCostError?.message ?? "Quotation gagal dibaca.",
+      if (payload.estimationMode === "quotation") {
+        let parsedQuotation: QuotationPayload;
+        try { parsedQuotation = parseQuotationPayload(payload.quotationPayload); }
+        catch (error) { throw new ProjectCreateValidationError(error instanceof Error ? error.message : "Quotation tidak valid."); }
+        const existingCosting = await database.query(
+          `select id, updated_at::text as version,
+           coalesce(updated_at = nullif($3, '')::timestamptz, false) as version_matches,
+           notes, rent_multiplier, sell_multiplier, target_margin_percent
+           from public.project_costings
+           where project_id = $1 and business_id = $2 and archived_at is null
+           order by created_at desc limit 1 for update`, [payload.projectId, business.id, payload.costingVersion ?? ""],
         );
+        if (existingCosting.rows.length) {
+          const currentCosting = existingCosting.rows[0];
+          if (!currentCosting.version_matches) {
+            conflictCosting = {
+              version: currentCosting.version as string,
+              notes: currentCosting.notes as string | null,
+              rentMultiplier: Number(currentCosting.rent_multiplier),
+              sellMultiplier: Number(currentCosting.sell_multiplier),
+              targetMarginPercent: Number(currentCosting.target_margin_percent),
+            };
+            return;
+          }
+          costingId = currentCosting.id as string;
+        }
+        else {
+          if (payload.costingVersion) {
+            conflictCosting = null;
+            return;
+          }
+          const ensured = await database.query("select public.ensure_project_costing($1) as id", [payload.projectId]);
+          costingId = ensured.rows[0]?.id as string | undefined ?? null;
+        }
+        if (!costingId) throw new Error("Quotation proyek tidak ditemukan.");
+        const [savedMaterialLines, savedCostLines] = await Promise.all([
+          database.query("select line_cost from public.project_costing_material_lines where business_id=$1 and costing_id=$2 and status='saved'", [business.id, costingId]),
+          database.query("select amount from public.project_costing_cost_lines where business_id=$1 and costing_id=$2 and status='saved'", [business.id, costingId]),
+        ]);
+        const materialIds = Array.from(new Set(parsedQuotation.materialLines.filter((line) => line.source === "stock").map((line) => line.materialItemId)));
+        const balances = materialIds.length
+          ? (await database.query(
+              `select material_item_id, unit, average_unit_cost from public.material_stock_balances
+               where business_id=$1 and material_item_id=any($2::uuid[]) for share`, [business.id, materialIds],
+            )).rows as Array<{ average_unit_cost: number; material_item_id: string; unit: MaterialUnit }>
+          : [];
+        try { preparedQuotation = await prepareQuotation({
+          businessId: business.id,
+          payload: parsedQuotation,
+          savedLines: {
+            materialLines: savedMaterialLines.rows as Array<{ lineCost: number }>,
+            costLines: savedCostLines.rows as Array<{ amount: number }>,
+          },
+          ledger,
+          stockBalances: balances,
+        }); } catch (error) { throw new ProjectCreateValidationError(error instanceof Error ? error.message : "Quotation tidak valid."); }
+        quotedAmount = preparedQuotation.quotedAmount;
+        estimatedCostAmount = preparedQuotation.estimatedCostAmount;
       }
 
-      preparedQuotation = await prepareQuotation({
-        businessId: business.id,
-        payload: parseQuotationPayload(payload.quotationPayload),
-        savedLines: {
-          costLines: (savedCostLines ?? []).map((line) => ({
-            amount: Number(line.amount),
-          })),
-          materialLines: (savedMaterialLines ?? []).map((line) => ({
-            lineCost: Number(line.line_cost),
-          })),
-        },
-        ledger,
-      });
-      quotedAmount = preparedQuotation.quotedAmount;
-      estimatedCostAmount = preparedQuotation.estimatedCostAmount;
-    } catch (error) {
-      redirectWithError(
-        `/projects/${payload.projectId}/edit`,
-        error instanceof Error ? error.message : "Quotation tidak valid.",
+      const deliveredAt = payload.status === "delivered" ? new Date().toISOString() : null;
+      const completedAt = payload.status === "completed" ? new Date().toISOString() : null;
+      await database.query(
+        `update public.projects set completed_at=$1, deadline_date=$2, delivered_at=$3,
+         estimated_cost_amount=$4, name=$5, notes=$6, project_type=$7, quoted_amount=$8, status=$9
+         where id=$10 and business_id=$11 and updated_at=$12::timestamptz`,
+        [completedAt, payload.deadlineDate || null, deliveredAt, estimatedCostAmount,
+          payload.name, payload.notes || null, payload.projectType || null,
+          quotedAmount, payload.status, payload.projectId, business.id, payload.version],
       );
-    }
+
+      if (preparedQuotation && costingId) {
+        const quotation = preparedQuotation;
+        await database.query(
+          `update public.project_costings set notes=$1, rent_multiplier=$2, sell_multiplier=$3,
+           target_margin_percent=$4 where id=$5 and business_id=$6 and archived_at is null`,
+          [quotation.payload.notes || null, quotation.payload.rentMultiplier,
+            quotation.payload.sellMultiplier, quotation.payload.targetMarginPercent,
+            costingId, business.id],
+        );
+        await database.query(
+          "delete from public.project_costing_material_lines where business_id=$1 and costing_id=$2 and status='draft'",
+          [business.id, costingId],
+        );
+        await database.query(
+          "delete from public.project_costing_cost_lines where business_id=$1 and costing_id=$2 and status='draft'",
+          [business.id, costingId],
+        );
+        for (const line of quotation.materialLines) {
+          await database.query(
+            `insert into public.project_costing_material_lines
+             (business_id,costing_id,description,manual_material_name,material_item_id,purchase_lot_id,status,unit,unit_cost_snapshot,used_quantity)
+             values ($1,$2,$3,$4,$5,null,'draft',$6,$7,$8)`,
+            [business.id,costingId,line.description || null,line.manualMaterialName || null,
+              line.materialItemId,line.unit,line.unitCostSnapshot,line.usedQuantity],
+          );
+        }
+        for (const line of quotation.costLines) {
+          await database.query(
+            `insert into public.project_costing_cost_lines
+             (business_id,costing_id,amount,category,label,notes,paid_to,status)
+             values ($1,$2,$3,$4,$5,$6,$7,'draft')`,
+            [business.id,costingId,line.amount,line.category,line.label,line.notes || null,line.paidTo || null],
+          );
+        }
+      }
+    });
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : "Proyek gagal disimpan.", uncertain: !(error instanceof ProjectCreateValidationError) };
   }
 
-  const deliveredAt = payload.status === "delivered" ? new Date().toISOString() : null;
-  const completedAt = payload.status === "completed" ? new Date().toISOString() : null;
-
-  const { error } = await ledger
-    .from("projects")
-    .update({
-      completed_at: completedAt,
-      deadline_date: payload.deadlineDate || null,
-      delivered_at: deliveredAt,
-      estimated_cost_amount: estimatedCostAmount,
-      name: payload.name,
-      notes: payload.notes || null,
-      project_type: payload.projectType || null,
-      quoted_amount: quotedAmount,
-      status: payload.status,
-    })
-    .eq("business_id", business.id)
-    .eq("id", payload.projectId);
-
-  if (error) {
-    redirect(
-      `/projects/${payload.projectId}/edit?error=${encodeURIComponent(
-        error.message,
-      )}`,
-    );
-  }
-
-  if (preparedQuotation && costingId) {
-    const { error: costingError } = await ledger
-      .from("project_costings")
-      .update({
-        notes: preparedQuotation.payload.notes || null,
-        rent_multiplier: preparedQuotation.payload.rentMultiplier,
-        sell_multiplier: preparedQuotation.payload.sellMultiplier,
-        target_margin_percent: preparedQuotation.payload.targetMarginPercent,
-      })
-      .eq("business_id", business.id)
-      .eq("id", costingId)
-      .is("archived_at", null);
-
-    if (costingError) {
-      redirectWithError(`/projects/${payload.projectId}/edit`, costingError.message);
-    }
-
-    try {
-      await replaceDraftQuotationLines({
-        businessId: business.id,
-        costingId,
-        prepared: preparedQuotation,
-        ledger,
-      });
-    } catch (quotationError) {
-      redirectWithError(
-        `/projects/${payload.projectId}/edit`,
-        quotationError instanceof Error
-          ? quotationError.message
-          : "Quotation proyek gagal disimpan.",
-      );
-    }
-  }
-
+  if (conflictProject) return { ok: false as const, conflict: true as const, latestProject: conflictProject, error: "Proyek telah diperbarui di sesi lain. Isian Anda tetap tersimpan." };
+  if (conflictCosting !== undefined) return { ok: false as const, conflict: true as const, latestCosting: conflictCosting, error: "Quotation telah diperbarui di sesi lain. Isian Anda tetap tersimpan." };
   revalidatePath("/dashboard");
   revalidatePath("/projects");
   revalidatePath(`/projects/${payload.projectId}`);
-  redirect(`/projects/${payload.projectId}`);
+  return { ok: true as const, projectId: payload.projectId };
 }

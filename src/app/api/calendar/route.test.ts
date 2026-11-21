@@ -25,26 +25,39 @@ function fixtureLedger() {
   const tables = new Map<string, Row[]>([
     ["projects", [{ id: projectId, business_id: business.id, atelier_status: "Planning" }]],
   ]);
+  let revision = 0;
 
   const from = (table: string) => {
     const matches = new Map<string, unknown>();
+    let operation: "select" | "update" = "select";
+    let changes: Row = {};
     function data() {
       return (tables.get(table) ?? []).filter((row) => [...matches].every(([key, value]) => row[key] === value));
     }
     const query = {
       select: () => query,
       eq: (key: string, value: unknown) => { matches.set(key, value); return query; },
-      maybeSingle: async () => ({ data: data()[0] ?? null, error: null }),
+      update: (value: Row) => { operation = "update"; changes = value; return query; },
+      maybeSingle: async () => {
+        const row = data()[0];
+        if (!row) return { data: null, error: null };
+        if (operation === "update") Object.assign(row, changes, { updated_at: `revision-${++revision}` });
+        return { data: { ...row }, error: null };
+      },
       then: (resolve: (result: { count: number; error: null }) => unknown) => resolve({ count: data().length, error: null }),
       insert: (row: Row) => {
         const rows = tables.get(table) ?? [];
         const duplicate = row.id && rows.some((existing) => existing.id === row.id);
-        if (!duplicate) tables.set(table, [...rows, row]);
-        const result = duplicate ? { data: null, error: { message: "duplicate" } } : { data: row, error: null };
-        return {
-          select: () => ({ single: async () => result }),
+        const inserted = { ...row, ...(row.id ? {} : { id: `insert-${++revision}` }), updated_at: `revision-${++revision}` };
+        if (!duplicate) tables.set(table, [...rows, inserted]);
+        const result = duplicate ? { data: null, error: { message: "duplicate" } } : { data: inserted, error: null };
+        const insertQuery = {
+          select: () => insertQuery,
+          single: async () => result,
+          maybeSingle: async () => result,
           then: (resolve: (value: typeof result) => unknown) => resolve(result),
         };
+        return insertQuery;
       },
     };
     return query;
@@ -79,9 +92,11 @@ describe("Calendar endpoint", () => {
     const original = await calendarPost(values);
     expect(original.status).toBe(200);
 
-    const retry = await calendarPost({ ...values, title: "Changed retry" });
+    const retry = await calendarPost(values);
     expect(retry.status).toBe(200);
     expect(await retry.json()).toEqual(await original.json());
+    const changedRetry = await calendarPost({ ...values, title: "Changed retry" });
+    expect(changedRetry.status).toBe(422);
     expect(fixture.tables.get(table)).toHaveLength(1);
   });
 
@@ -96,6 +111,6 @@ describe("Calendar endpoint", () => {
   it("returns confirmed monthly notes", async () => {
     const response = await calendarPost({ kind: "notes", month: "2026-11", focus: "Test focus", notes: "Test notes" });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ notes: { focus: "Test focus", notes: "Test notes" } });
+    expect(await response.json()).toEqual({ notes: { focus: "Test focus", notes: "Test notes", updatedAt: "revision-2" } });
   });
 });

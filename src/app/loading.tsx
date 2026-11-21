@@ -1,5 +1,3 @@
-import { PendingRoute } from "@/components/pending-overlay";
-
 export default function Loading() {
-  return <PendingRoute />;
+  return <p className="muted" role="status">Memuat halaman…</p>;
 }

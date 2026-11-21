@@ -1,6 +1,12 @@
 import { PicSelect } from "@/components/pic-select";
 import { readPicOptions } from "@/lib/pic-options";
 import { ActionForm } from "@/components/action-form";
+import { DecisionStatusForm } from "@/components/decision-status-form";
+import { VersionedProjectForm } from "@/components/versioned-project-form";
+import { VersionedCostingForm } from "@/components/versioned-costing-form";
+import { VersionedTaskForm } from "@/components/versioned-task-form";
+import { CreateProjectAgendaForm } from "@/components/create-project-agenda-form";
+import { VersionedAgendaStatusForm } from "@/components/versioned-agenda-status-form";
 import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import {
@@ -8,28 +14,23 @@ import {
   deleteProjectMaterialLineAction,
   saveProjectCostLineAction,
   saveProjectMaterialLineAction,
-  updateProjectCostingAction,
 } from "@/app/(app)/costing/actions";
-import {
-  createDefaultProjectTasksAction,
-  updateTimelineEntryStatusAction,
-} from "@/app/(app)/atelier/actions";
-import { createProjectQualityCheckAction, updateAtelierProjectDetailsAction, updateAtelierProjectStatusAction, updateCalendarTaskDetailsAction, updateDecisionStatusAction, updateMaterialNeedStatusAction, updateProjectQualityCheckAction } from "@/app/(app)/workspace/actions";
-import { createCalendarAgendaAction } from "@/app/(app)/workspace/actions";
+import { createDefaultProjectTasksAction } from "@/app/(app)/atelier/actions";
+import { updateAtelierProjectDetailsAction, updateAtelierProjectStatusAction } from "@/app/(app)/workspace/actions";
+import { CreateQualityCheckForm, QualityCheckStatusForm } from "@/components/quality-check-forms";
+import { MaterialNeedStatusForm } from "@/components/material-need-status-form";
 import { MoneyInput } from "@/components/money-input";
 import { PendingSubmitButton } from "@/components/pending-submit-button";
 import { ProjectCostingErrorDialog } from "@/components/project-costing-error-dialog";
 import {
   calculateChecklistProgress,
-  timelineEntryStatusLabels,
-  timelineEntryStatuses,
   timelineEntryTypeLabels,
   timelineEntryTypes,
   type ProjectTaskStatus,
   type TimelineEntryStatus,
   type TimelineEntryType,
 } from "@/domain/atelier-workflow";
-import { atelierDecisionStatusLabels, atelierDecisionStatuses, atelierProjectStatuses, atelierProjectTypes, atelierStatusFromTaskStatus, atelierTaskStatuses, atelierWorkflows, materialNeedStatusLabels, materialNeedStatuses, projectQualityStatusLabels, projectQualityStatuses, toCalendarDateKey, type AtelierDecisionStatus, type AtelierTaskStatus, type MaterialNeedStatus, type ProjectQualityStatus } from "@/domain/atelier-production";
+import { atelierProjectStatuses, atelierProjectTypes, atelierStatusFromTaskStatus, atelierTaskStatuses, atelierWorkflows, toCalendarDateKey, type AtelierDecisionStatus, type AtelierTaskStatus, type MaterialNeedStatus, type ProjectQualityStatus } from "@/domain/atelier-production";
 import {
   defaultMeasurementFields,
 } from "@/domain/measurements";
@@ -92,6 +93,7 @@ type ProjectDetail = {
   project_type: string | null;
   quoted_amount: number;
   status: ProjectStatus;
+  updated_at: string;
 };
 
 type PaymentRow = {
@@ -133,6 +135,7 @@ type TimelineEntryRow = {
   status: TimelineEntryStatus;
   title: string | null;
   timezone: string;
+  updated_at: string;
 };
 
 type ProjectTaskRow = {
@@ -150,6 +153,7 @@ type ProjectTaskRow = {
   title: string;
   work_category: string | null;
   work_subline: string | null;
+  updated_at: string;
 };
 
 type ProjectDecisionRow = {
@@ -160,9 +164,10 @@ type ProjectDecisionRow = {
   status: AtelierDecisionStatus;
   target_date: string | null;
   title: string;
+  updated_at: string;
 };
-type ProjectMaterialNeedRow = { id: string; name: string; notes: string | null; quantity: number | null; status: MaterialNeedStatus; target_date: string | null; unit: string | null };
-type ProjectQualityCheckRow = { id: string; notes: string | null; sort_order: number; status: ProjectQualityStatus; title: string };
+type ProjectMaterialNeedRow = { id: string; name: string; notes: string | null; quantity: number | null; status: MaterialNeedStatus; target_date: string | null; unit: string | null; updated_at: string };
+type ProjectQualityCheckRow = { id: string; notes: string | null; sort_order: number; status: ProjectQualityStatus; title: string; updated_at: string };
 
 type ProjectCostingRow = {
   id: string;
@@ -173,6 +178,7 @@ type ProjectCostingRow = {
   sell_multiplier: number;
   target_margin_percent: number;
   title: string;
+  updated_at: string;
 };
 
 type CostingMaterialLineRow = {
@@ -241,7 +247,7 @@ export default async function ProjectDetailPage({
   const { data: project, error: projectError } = await ledger
     .from("projects")
     .select(
-      "id, name, project_type, status, quoted_amount, estimated_cost_amount, deadline_date, notes, clients(id, name, phone, email), financial_tracking_enabled, atelier_type, atelier_group, atelier_stage, atelier_owner, atelier_workflow, atelier_status",
+      "id, name, project_type, status, quoted_amount, estimated_cost_amount, deadline_date, notes, clients(id, name, phone, email), financial_tracking_enabled, atelier_type, atelier_group, atelier_stage, atelier_owner, atelier_workflow, atelier_status, updated_at",
     )
     .eq("business_id", business.id)
     .eq("id", id)
@@ -306,29 +312,29 @@ export default async function ProjectDetailPage({
       : Promise.resolve({ data: [] as MeasurementSetRow[], error: null }),
     ledger
       .from("project_timeline_entries")
-      .select("id, entry_type, status, scheduled_at, scheduled_time, timezone, title, assigned_role, is_tentative, completed_at, notes")
+      .select("id, entry_type, status, scheduled_at, scheduled_time, timezone, title, assigned_role, is_tentative, completed_at, notes, updated_at")
       .eq("business_id", business.id)
       .eq("project_id", id)
       .order("scheduled_at", { ascending: true })
       .returns<TimelineEntryRow[]>(),
     ledger
       .from("project_tasks")
-      .select("id, title, status, atelier_status, work_category, work_subline, assigned_role, start_date, due_date, scheduled_dates, is_tentative, sort_order, completed_at, notes")
+      .select("id, title, status, atelier_status, work_category, work_subline, assigned_role, start_date, due_date, scheduled_dates, is_tentative, sort_order, completed_at, notes, updated_at")
       .eq("business_id", business.id)
       .eq("project_id", id)
       .order("sort_order", { ascending: true })
       .returns<ProjectTaskRow[]>(),
-    ledger.from("project_decisions").select("id, title, status, assigned_to, reviewer_region, target_date, notes")
+    ledger.from("project_decisions").select("id, title, status, assigned_to, reviewer_region, target_date, notes, updated_at")
       .eq("business_id", business.id).eq("project_id", id).order("target_date", { ascending: true }).returns<ProjectDecisionRow[]>(),
-    ledger.from("project_material_needs").select("id, name, quantity, unit, status, target_date, notes")
+    ledger.from("project_material_needs").select("id, name, quantity, unit, status, target_date, notes, updated_at")
       .eq("business_id", business.id).eq("project_id", id).order("target_date", { ascending: true }).returns<ProjectMaterialNeedRow[]>(),
-    ledger.from("project_quality_checks").select("id, title, status, sort_order, notes")
+    ledger.from("project_quality_checks").select("id, title, status, sort_order, notes, updated_at")
       .eq("business_id", business.id).eq("project_id", id).order("sort_order", { ascending: true }).returns<ProjectQualityCheckRow[]>(),
     ensuredCostingId
       ? ledger
         .from("project_costings")
         .select(
-          "id, title, rent_multiplier, sell_multiplier, target_margin_percent, manual_rent_price, manual_sell_price, notes",
+          "id, title, rent_multiplier, sell_multiplier, target_margin_percent, manual_rent_price, manual_sell_price, notes, updated_at",
         )
         .eq("business_id", business.id)
         .eq("id", ensuredCostingId)
@@ -373,6 +379,7 @@ export default async function ProjectDetailPage({
     sell_multiplier: 1,
     target_margin_percent: 0,
     title: "",
+    updated_at: "",
   };
 
   const [
@@ -559,10 +566,10 @@ export default async function ProjectDetailPage({
       </> : <section className="card">
         <div className="section-heading"><div><p className="page-kicker">Proyek operasional · tanpa pembukuan order</p><h2>Status produksi</h2></div><Link className="button-secondary" href="/calendar">Buka kalender</Link></div>
         <div className="content-grid">
-          <ActionForm action={updateAtelierProjectStatusAction} className="form-stack"><input name="projectId" type="hidden" value={project.id} /><label className="field"><span>Status proyek</span><select className="input" defaultValue={project.atelier_status ?? "Planning"} name="status">{atelierProjectStatuses.map((status) => <option key={status} value={status}>{status}</option>)}</select></label><button className="button" type="submit">Perbarui status</button></ActionForm>
+          <VersionedProjectForm action={updateAtelierProjectStatusAction} className="form-stack" projectId={project.id} updatedAt={project.updated_at} buttonClassName="button" buttonLabel="Perbarui status"><label className="field"><span>Status proyek</span><select className="input" defaultValue={project.atelier_status ?? "Planning"} name="status">{atelierProjectStatuses.map((status) => <option key={status} value={status}>{status}</option>)}</select></label></VersionedProjectForm>
           <div className="list">{project.atelier_type ? <div className="row"><span>Jenis</span><strong>{project.atelier_type}</strong></div> : null}{project.atelier_group ? <div className="row"><span>Kelompok</span><strong>{project.atelier_group}</strong></div> : null}{project.atelier_stage ? <div className="row"><span>Tahap</span><strong>{project.atelier_stage}</strong></div> : null}{project.atelier_owner ? <div className="row"><span>PIC proyek</span><strong>{project.atelier_owner}</strong></div> : null}{project.atelier_workflow ? <div className="row"><span>Alur</span><strong>{project.atelier_workflow}</strong></div> : null}{project.deadline_date ? <div className="row"><span>Target</span><strong>{new Date(`${project.deadline_date}T00:00:00`).toLocaleDateString("id-ID")}</strong></div> : null}</div>
         </div>
-        <ActionForm action={updateAtelierProjectDetailsAction} className="form-grid"><input name="projectId" type="hidden" value={project.id} /><label className="field"><span>Nama proyek</span><input className="input" defaultValue={project.name} name="name" required /></label><label className="field"><span>Jenis</span><select className="input" defaultValue={project.atelier_type ?? ""} name="type"><option value="">Pilih jenis</option>{atelierProjectTypes.map((type) => <option key={type}>{type}</option>)}</select></label><label className="field"><span>Kelompok / proyek induk</span><input className="input" defaultValue={project.atelier_group ?? ""} name="group" /></label><label className="field"><span>Tahap saat ini</span><input className="input" defaultValue={project.atelier_stage ?? ""} name="stage" /></label><label className="field"><span>PIC proyek</span><PicSelect roles={picOptions} initialRole={project.atelier_owner} name="owner" /></label><label className="field"><span>Alur progres</span><select className="input" defaultValue={project.atelier_workflow ?? ""} name="workflow"><option value="">Otomatis sesuai jenis</option>{atelierWorkflows.map((workflow) => <option key={workflow}>{workflow}</option>)}</select></label><label className="field field-full"><span>Catatan proyek</span><textarea className="input" defaultValue={project.notes ?? ""} name="notes" rows={3} /></label><button className="button-secondary field-full" type="submit">Simpan detail proyek</button></ActionForm>
+        <VersionedProjectForm action={updateAtelierProjectDetailsAction} className="form-grid" projectId={project.id} updatedAt={project.updated_at} buttonClassName="button-secondary field-full" buttonLabel="Simpan detail proyek"><label className="field"><span>Nama proyek</span><input className="input" defaultValue={project.name} name="name" required /></label><label className="field"><span>Jenis</span><select className="input" defaultValue={project.atelier_type ?? ""} name="type"><option value="">Pilih jenis</option>{atelierProjectTypes.map((type) => <option key={type}>{type}</option>)}</select></label><label className="field"><span>Kelompok / proyek induk</span><input className="input" defaultValue={project.atelier_group ?? ""} name="group" /></label><label className="field"><span>Tahap saat ini</span><input className="input" defaultValue={project.atelier_stage ?? ""} name="stage" /></label><label className="field"><span>PIC proyek</span><PicSelect roles={picOptions} initialRole={project.atelier_owner} name="owner" /></label><label className="field"><span>Alur progres</span><select className="input" defaultValue={project.atelier_workflow ?? ""} name="workflow"><option value="">Otomatis sesuai jenis</option>{atelierWorkflows.map((workflow) => <option key={workflow}>{workflow}</option>)}</select></label><label className="field field-full"><span>Catatan proyek</span><textarea className="input" defaultValue={project.notes ?? ""} name="notes" rows={3} /></label></VersionedProjectForm>
       </section>}
 
       {project.financial_tracking_enabled ? <section className="content-grid" id="project-costing-section">
@@ -640,9 +647,7 @@ export default async function ProjectDetailPage({
             </div>
           </div>
 
-          <ActionForm action={updateProjectCostingAction} className="form-stack">
-            <input name="projectId" type="hidden" value={project.id} />
-            <input name="costingId" type="hidden" value={costing.id} />
+          <VersionedCostingForm costingId={costing.id} projectId={project.id} updatedAt={costing.updated_at}>
             <div className="form-grid">
               <div className="field">
                 <label htmlFor="rentMultiplier">Multiplier rent</label>
@@ -710,13 +715,7 @@ export default async function ProjectDetailPage({
                 name="notes"
               />
             </div>
-            <PendingSubmitButton
-              className="button-secondary compact-button"
-              pendingLabel="Menyimpan..."
-            >
-              Simpan Quotation
-            </PendingSubmitButton>
-          </ActionForm>
+          </VersionedCostingForm>
 
           {materialLineRows.length > 0 ? (
             <div className="list costing-sublist">
@@ -745,7 +744,7 @@ export default async function ProjectDetailPage({
                   <div className="inline-form">
                     <strong>{formatRupiah(Number(line.line_cost))}</strong>
                     {line.status === "draft" && business.role === "owner" ? (
-                      <ActionForm action={saveProjectMaterialLineAction}>
+                      <ActionForm blocking={false} action={saveProjectMaterialLineAction}>
                         <input name="projectId" type="hidden" value={project.id} />
                         <input name="lineId" type="hidden" value={line.id} />
                         <PendingSubmitButton
@@ -757,7 +756,7 @@ export default async function ProjectDetailPage({
                       </ActionForm>
                     ) : null}
                     {(line.status === "draft" || business.role === "owner") ? (
-                      <ActionForm action={deleteProjectMaterialLineAction}>
+                      <ActionForm blocking={false} action={deleteProjectMaterialLineAction}>
                         <input name="projectId" type="hidden" value={project.id} />
                         <input name="lineId" type="hidden" value={line.id} />
                         <PendingSubmitButton
@@ -789,7 +788,7 @@ export default async function ProjectDetailPage({
                   <div className="inline-form">
                     <strong>{formatRupiah(Number(line.amount))}</strong>
                     {line.status === "draft" && business.role === "owner" ? (
-                      <ActionForm action={saveProjectCostLineAction}>
+                      <ActionForm blocking={false} action={saveProjectCostLineAction}>
                         <input name="projectId" type="hidden" value={project.id} />
                         <input name="lineId" type="hidden" value={line.id} />
                         <PendingSubmitButton
@@ -801,7 +800,7 @@ export default async function ProjectDetailPage({
                       </ActionForm>
                     ) : null}
                     {(line.status === "draft" || business.role === "owner") ? (
-                      <ActionForm action={deleteProjectCostLineAction}>
+                      <ActionForm blocking={false} action={deleteProjectCostLineAction}>
                         <input name="projectId" type="hidden" value={project.id} />
                         <input name="lineId" type="hidden" value={line.id} />
                         <PendingSubmitButton
@@ -884,18 +883,18 @@ export default async function ProjectDetailPage({
       <section className="content-grid">
         <article className="card">
           <div className="section-heading"><div><p className="page-kicker">Review produksi</p><h2>Keputusan</h2></div><Link className="button-secondary compact-button" href="/decisions">Antrean keputusan</Link></div>
-          {decisionRows.length ? <div className="list">{decisionRows.map((decision) => <div className="row" key={decision.id}><div><strong>{decision.title}</strong><p className="muted">{decision.assigned_to ?? "Belum ditugaskan"}{decision.reviewer_region ? ` · ${decision.reviewer_region}` : ""}{decision.target_date ? ` · ${new Date(`${decision.target_date}T00:00:00`).toLocaleDateString("id-ID")}` : ""}</p>{decision.notes ? <p className="muted">{decision.notes}</p> : null}</div><ActionForm action={updateDecisionStatusAction} className="inline-form"><input name="decisionId" type="hidden" value={decision.id} /><input name="projectId" type="hidden" value={project.id} /><select aria-label={`Status ${decision.title}`} className="input" defaultValue={decision.status} name="status">{atelierDecisionStatuses.map((status) => <option key={status} value={status}>{atelierDecisionStatusLabels[status]}</option>)}</select><button className="button-secondary" type="submit">Update</button></ActionForm></div>)}</div> : <p className="muted">Belum ada keputusan untuk proyek ini.</p>}
+          {decisionRows.length ? <div className="list">{decisionRows.map((decision) => <div className="row" key={decision.id}><div><strong>{decision.title}</strong><p className="muted">{decision.assigned_to ?? "Belum ditugaskan"}{decision.reviewer_region ? ` · ${decision.reviewer_region}` : ""}{decision.target_date ? ` · ${new Date(`${decision.target_date}T00:00:00`).toLocaleDateString("id-ID")}` : ""}</p>{decision.notes ? <p className="muted">{decision.notes}</p> : null}</div><DecisionStatusForm decisionId={decision.id} projectId={project.id} status={decision.status} updatedAt={decision.updated_at} label={`Status ${decision.title}`} /></div>)}</div> : <p className="muted">Belum ada keputusan untuk proyek ini.</p>}
         </article>
         <article className="card">
           <div className="section-heading"><div><p className="page-kicker">Kesiapan produksi</p><h2>Kebutuhan bahan</h2></div><Link className="button-secondary compact-button" href="/materials">Buka tracker bahan</Link></div>
-          {materialNeedRows.length ? <div className="list">{materialNeedRows.map((need) => <div className="row" key={need.id}><div><strong>{need.name}</strong><p className="muted">{need.quantity ? `${Number(need.quantity)} ${need.unit ?? ""}` : "Jumlah belum ditentukan"}{need.target_date ? ` · ${new Date(`${need.target_date}T00:00:00`).toLocaleDateString("id-ID")}` : ""}</p>{need.notes ? <p className="muted">{need.notes}</p> : null}</div><ActionForm action={updateMaterialNeedStatusAction} className="inline-form"><input name="needId" type="hidden" value={need.id} /><input name="projectId" type="hidden" value={project.id} /><select aria-label={`Status ${need.name}`} className="input" defaultValue={need.status} name="status">{materialNeedStatuses.map((status) => <option key={status} value={status}>{materialNeedStatusLabels[status]}</option>)}</select><button className="button-secondary" type="submit">Update</button></ActionForm></div>)}</div> : <p className="muted">Belum ada kebutuhan bahan untuk proyek ini.</p>}
+          {materialNeedRows.length ? <div className="list">{materialNeedRows.map((need) => <div className="row" key={need.id}><div><strong>{need.name}</strong><p className="muted">{need.quantity ? `${Number(need.quantity)} ${need.unit ?? ""}` : "Jumlah belum ditentukan"}{need.target_date ? ` · ${new Date(`${need.target_date}T00:00:00`).toLocaleDateString("id-ID")}` : ""}</p>{need.notes ? <p className="muted">{need.notes}</p> : null}</div><MaterialNeedStatusForm needId={need.id} projectId={project.id} status={need.status} updatedAt={need.updated_at} name={need.name} /></div>)}</div> : <p className="muted">Belum ada kebutuhan bahan untuk proyek ini.</p>}
         </article>
       </section>
 
       <section className="card">
         <div className="section-heading"><div><p className="page-kicker">Finalisasi produksi</p><h2>Checklist kualitas</h2><p className="muted">{qualityCheckRows.filter((check) => check.status === "passed").length} dari {qualityCheckRows.length} pemeriksaan lulus</p></div></div>
-        {qualityCheckRows.length ? <div className="list">{qualityCheckRows.map((check) => <div className="row" key={check.id}><div><strong>{check.title}</strong>{check.notes ? <p className="muted">{check.notes}</p> : null}</div><ActionForm action={updateProjectQualityCheckAction} className="inline-form"><input name="projectId" type="hidden" value={project.id} /><input name="qualityCheckId" type="hidden" value={check.id} /><select aria-label={`Status ${check.title}`} className="input" defaultValue={check.status} name="status">{projectQualityStatuses.map((status) => <option key={status} value={status}>{projectQualityStatusLabels[status]}</option>)}</select><button className="button-secondary" type="submit">Update</button></ActionForm></div>)}</div> : <p className="muted">Belum ada pemeriksaan kualitas.</p>}
-        <ActionForm action={createProjectQualityCheckAction} className="inline-form"><input name="projectId" type="hidden" value={project.id} /><input aria-label="Nama pemeriksaan kualitas" className="input" name="title" placeholder="Contoh: cek kelim dan kancing" required /><input aria-label="Catatan pemeriksaan" className="input" name="notes" placeholder="Catatan, jika ada" /><button className="button-secondary" type="submit">Tambah pemeriksaan</button></ActionForm>
+        {qualityCheckRows.length ? <div className="list">{qualityCheckRows.map((check) => <div className="row" key={check.id}><div><strong>{check.title}</strong>{check.notes ? <p className="muted">{check.notes}</p> : null}</div><QualityCheckStatusForm projectId={project.id} checkId={check.id} title={check.title} status={check.status} updatedAt={check.updated_at} /></div>)}</div> : <p className="muted">Belum ada pemeriksaan kualitas.</p>}
+        <CreateQualityCheckForm projectId={project.id} />
       </section>
 
       <section className="content-grid">
@@ -926,24 +925,7 @@ export default async function ProjectDetailPage({
                     </p>
                     {entry.notes ? <p className="muted">{entry.notes}</p> : null}
                   </div>
-                  <ActionForm action={updateTimelineEntryStatusAction} className="inline-form">
-                    <input name="entryId" type="hidden" value={entry.id} />
-                    <input name="projectId" type="hidden" value={project.id} />
-                    <select
-                      className="select compact-select"
-                      defaultValue={entry.status}
-                      name="status"
-                    >
-                      {timelineEntryStatuses.map((status) => (
-                        <option key={status} value={status}>
-                          {timelineEntryStatusLabels[status]}
-                        </option>
-                      ))}
-                    </select>
-                    <button className="button-secondary compact-button" type="submit">
-                      Update
-                    </button>
-                  </ActionForm>
+                  <VersionedAgendaStatusForm entryId={entry.id} projectId={project.id} status={entry.status} updatedAt={entry.updated_at} title={entry.title || timelineEntryTypeLabels[entry.entry_type]} />
                 </div>
               ))}
             </div>
@@ -956,8 +938,7 @@ export default async function ProjectDetailPage({
 
         <article className="card">
           <h2>Tambah agenda</h2>
-          <ActionForm action={createCalendarAgendaAction} className="form-stack">
-            <input name="projectId" type="hidden" value={project.id} />
+          <CreateProjectAgendaForm projectId={project.id}>
             <div className="field">
               <label htmlFor="entryType">Tipe agenda</label>
               <select className="select" id="entryType" name="entryType" required>
@@ -975,6 +956,7 @@ export default async function ProjectDetailPage({
                 className="input"
                 id="scheduledAt"
                 name="scheduledAt"
+                required
                 type="date"
               />
             </div>
@@ -985,12 +967,7 @@ export default async function ProjectDetailPage({
               <textarea className="textarea" id="timelineNotes" name="notes" />
             </div>
             <label className="checkbox-field"><input name="isTentative" type="checkbox" /><span>Tandai sebagai tentative</span></label>
-            <div className="form-actions">
-              <button className="button" type="submit">
-                Simpan Agenda
-              </button>
-            </div>
-          </ActionForm>
+          </CreateProjectAgendaForm>
         </article>
       </section>
 
@@ -1004,24 +981,23 @@ export default async function ProjectDetailPage({
             </p>
           </div>
           {taskRows.length === 0 ? (
-            <ActionForm action={createDefaultProjectTasksAction}>
+            <ActionForm blocking={false} action={createDefaultProjectTasksAction}>
               <input name="projectId" type="hidden" value={project.id} />
-              <button className="button" type="submit">
+              <PendingSubmitButton className="button" pendingLabel="Membuat checklist…">
                 Buat Checklist
-              </button>
+              </PendingSubmitButton>
             </ActionForm>
           ) : null}
         </div>
         {taskRows.length > 0 ? (
           <div className="task-grid">
           {taskRows.map((task) => (
-              <ActionForm
-                action={updateCalendarTaskDetailsAction}
-                className="task-row"
+              <VersionedTaskForm
+                projectId={project.id}
+                taskId={task.id}
+                updatedAt={task.updated_at}
                 key={task.id}
               >
-                <input name="projectId" type="hidden" value={project.id} />
-                <input name="taskId" type="hidden" value={task.id} />
                 <div>
                   <p className="muted">Pekerjaan {task.sort_order}{task.completed_at ? ` · selesai ${new Date(task.completed_at).toLocaleDateString("id-ID")}` : ""}{task.is_tentative ? " · Tentatif" : ""}</p>
                   <label className="field"><span>Nama pekerjaan</span><input className="input" defaultValue={task.title} name="title" required /></label>
@@ -1029,8 +1005,7 @@ export default async function ProjectDetailPage({
                   <label className="field"><span>Tanggal kerja (pisahkan koma)</span><input className="input" defaultValue={(task.scheduled_dates ?? []).map(toCalendarDateKey).join(", ")} name="workDates" placeholder="YYYY-MM-DD, YYYY-MM-DD" /></label>
                   <label className="field"><span>Catatan</span><textarea className="input" defaultValue={task.notes ?? ""} name="notes" rows={2} /></label>
                 </div>
-                <button className="button-secondary compact-button" type="submit">Simpan pekerjaan</button>
-              </ActionForm>
+              </VersionedTaskForm>
             ))}
           </div>
         ) : (

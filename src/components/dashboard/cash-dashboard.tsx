@@ -40,7 +40,7 @@ type AttentionItem = {
   value: string;
 };
 
-type CashDashboardProps = {
+export type CashDashboardProps = {
   activeProjectCount: number;
   attentionItems: AttentionItem[];
   cashPositionActive: string;

@@ -1,4 +1,4 @@
-import { ActionForm } from "@/components/action-form";
+import { CreateProjectForm } from "@/components/create-project-form";
 import {
   projectStatusLabels,
   projectStatuses,
@@ -11,7 +11,6 @@ import {
 import type { MaterialUnit } from "@/domain/project-costing";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { createClient } from "@/lib/neon/server";
-import { createProjectAction } from "../actions";
 
 type ClientOption = {
   id: string;
@@ -89,7 +88,7 @@ export default async function NewProjectPage({
         </div>
       </header>
 
-      <ActionForm className="card form-grid" action={createProjectAction}>
+      <CreateProjectForm>
         {params.error ? (
           <p className="status status-danger field-full">{params.error}</p>
         ) : null}
@@ -145,6 +144,7 @@ export default async function NewProjectPage({
         </div>
 
         <ProjectQuotationEstimator
+          draftKey="project:create"
           idPrefix="new-project"
           stockOptions={stockOptions}
         />
@@ -165,20 +165,13 @@ export default async function NewProjectPage({
         </div>
 
         <div className="form-actions field-full">
-          <button
-            className="button"
-            disabled={(clients ?? []).length === 0}
-            type="submit"
-          >
-            Simpan Proyek
-          </button>
           {(clients ?? []).length === 0 ? (
             <p className="muted">
               Buat klien dulu sebelum membuat proyek pertama.
             </p>
           ) : null}
         </div>
-      </ActionForm>
+      </CreateProjectForm>
     </>
   );
 }

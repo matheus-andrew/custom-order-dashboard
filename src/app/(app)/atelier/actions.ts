@@ -14,9 +14,11 @@ import {
   normalizeMeasurementValues,
 } from "@/domain/measurements";
 import { requireCurrentBusiness } from "@/lib/business-context";
-import { createClient } from "@/lib/neon/server";
+import { createClient, getLedgerAccess } from "@/lib/neon/server";
+import { withProfileTransaction } from "@/lib/neon/database";
 
 const measurementSchema = z.object({
+  requestId: z.string().uuid(),
   clientId: z.string().uuid(),
   measuredAt: z.string().min(1),
   notes: z.string().optional(),
@@ -62,7 +64,8 @@ function safeReturnTo(value: string | undefined, fallback: string) {
 
 export async function createMeasurementSetAction(formData: FormData) {
   const business = await requireCurrentBusiness();
-  const payload = measurementSchema.parse({
+  const parsed = measurementSchema.safeParse({
+    requestId: formData.get("requestId"),
     clientId: formData.get("clientId"),
     measuredAt: formData.get("measuredAt"),
     notes: formData.get("notes"),
@@ -70,17 +73,23 @@ export async function createMeasurementSetAction(formData: FormData) {
     returnTo: formData.get("returnTo")?.toString(),
     title: formData.get("title"),
   });
+  if (!parsed.success) return { ok: false as const, error: "Periksa kembali data ukuran.", uncertain: false };
+  const payload = parsed.data;
   const measurements = normalizeMeasurementValues(
-    Object.fromEntries(
-      defaultMeasurementFields.map((field) => [
-        field.key,
-        formData.get(field.key),
-      ]),
-    ),
+    Object.fromEntries(defaultMeasurementFields.map((field) => [field.key, formData.get(field.key)])),
   );
   const ledger = await createClient();
+  const { data: existing, error: lookupError } = await ledger
+    .from("measurement_sets")
+    .select("id, client_id")
+    .eq("business_id", business.id)
+    .eq("id", payload.requestId)
+    .maybeSingle<{ id: string; client_id: string }>();
+  if (lookupError) return { ok: false as const, error: lookupError.message, uncertain: true };
+  if (existing) return { ok: false as const, duplicate: true as const, error: "Ukuran dari permintaan ini mungkin sudah tersimpan. Periksa riwayat klien sebelum mengulang.", clientId: existing.client_id };
 
   const { error } = await ledger.from("measurement_sets").insert({
+    id: payload.requestId,
     business_id: business.id,
     client_id: payload.clientId,
     measured_at: payload.measuredAt,
@@ -89,21 +98,11 @@ export async function createMeasurementSetAction(formData: FormData) {
     project_id: payload.projectId || null,
     title: payload.title,
   });
-  const fallback = payload.projectId
-    ? `/projects/${payload.projectId}`
-    : `/clients/${payload.clientId}`;
-
-  if (error) {
-    redirect(
-      `${fallback}?atelierError=${encodeURIComponent(error.message)}`,
-    );
-  }
+  if (error) return { ok: false as const, error: error.message, uncertain: true };
 
   revalidatePath(`/clients/${payload.clientId}`);
-  if (payload.projectId) {
-    revalidatePath(`/projects/${payload.projectId}`);
-  }
-  redirect(safeReturnTo(payload.returnTo, fallback));
+  if (payload.projectId) revalidatePath(`/projects/${payload.projectId}`);
+  return { ok: true as const, clientId: payload.clientId };
 }
 
 export async function createTimelineEntryAction(formData: FormData) {
@@ -140,14 +139,17 @@ export async function createTimelineEntryAction(formData: FormData) {
 
 export async function updateTimelineEntryStatusAction(formData: FormData) {
   const business = await requireCurrentBusiness();
-  const payload = timelineStatusSchema.parse({
+  const parsed = timelineStatusSchema.safeParse({
     entryId: formData.get("entryId"),
     projectId: formData.get("projectId"),
     status: formData.get("status"),
   });
+  const updatedAt = formData.get("updatedAt")?.toString() ?? "";
+  if (!parsed.success || !updatedAt) return { ok: false, error: "Periksa kembali status dan versi agenda." };
+  const payload = parsed.data;
   const ledger = await createClient();
 
-  const { error } = await ledger
+  const { data, error } = await ledger
     .from("project_timeline_entries")
     .update({
       completed_at:
@@ -156,55 +158,59 @@ export async function updateTimelineEntryStatusAction(formData: FormData) {
     })
     .eq("business_id", business.id)
     .eq("id", payload.entryId)
-    .eq("project_id", payload.projectId);
+    .eq("project_id", payload.projectId)
+    .eq("updated_at", updatedAt)
+    .select("updated_at")
+    .maybeSingle<{ updated_at: string }>();
   const fallback = `/projects/${payload.projectId}`;
-
-  if (error) {
-    redirect(
-      `${fallback}?atelierError=${encodeURIComponent(error.message)}`,
-    );
+  if (error) return { ok: false, error: "Agenda belum tersimpan. Periksa koneksi dan coba lagi." };
+  if (!data) {
+    const current = await ledger.from("project_timeline_entries").select("updated_at, title, status, scheduled_at, scheduled_time, assigned_role, notes")
+      .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", payload.entryId)
+      .maybeSingle<{ updated_at: string; title: string | null; status: string; scheduled_at: string | null; scheduled_time: string | null; assigned_role: string | null; notes: string | null }>();
+    if (current.error) return { ok: false, error: "Data terbaru belum dapat dimuat. Periksa koneksi dan coba lagi." };
+    if (!current.data) return { ok: false, conflict: true, error: "Agenda tidak lagi tersedia." };
+    return { ok: false, conflict: true, updatedAt: current.data.updated_at, current: current.data,
+      error: "Agenda sudah diubah. Periksa data terbaru sebelum menyimpan." };
   }
-
+  revalidatePath("/calendar");
   revalidatePath("/projects");
   revalidatePath(fallback);
-  redirect(fallback);
+  return { ok: true, updatedAt: data.updated_at };
 }
 
 export async function createDefaultProjectTasksAction(formData: FormData) {
   const business = await requireCurrentBusiness();
-  const payload = taskSeedSchema.parse({
-    projectId: formData.get("projectId"),
-  });
-  const ledger = await createClient();
-
-  const { count, error: countError } = await ledger
-    .from("project_tasks")
-    .select("id", { count: "exact", head: true })
-    .eq("business_id", business.id)
-    .eq("project_id", payload.projectId);
+  const payload = taskSeedSchema.parse({ projectId: formData.get("projectId") });
+  const access = await getLedgerAccess();
+  if ("redirectTo" in access) redirect(access.redirectTo);
   const fallback = `/projects/${payload.projectId}`;
 
-  if (countError) {
-    redirect(
-      `${fallback}?atelierError=${encodeURIComponent(countError.message)}`,
-    );
-  }
-
-  if ((count ?? 0) === 0) {
-    const { error } = await ledger.from("project_tasks").insert(
-      defaultProjectTasks.map((title, index) => ({
-        business_id: business.id,
-        project_id: payload.projectId,
-        sort_order: index + 1,
-        title,
-      })),
-    );
-
-    if (error) {
-      redirect(
-        `${fallback}?atelierError=${encodeURIComponent(error.message)}`,
+  try {
+    await withProfileTransaction(access.profileId, async (database) => {
+      await database.query(
+        "select pg_advisory_xact_lock(hashtextextended($1, 0))",
+        [`${business.id}:${payload.projectId}:default-project-tasks`],
       );
-    }
+      const project = await database.query(
+        "select id from public.projects where id=$1 and business_id=$2",
+        [payload.projectId, business.id],
+      );
+      if (!project.rows.length) throw new Error("Proyek tidak ditemukan.");
+      const count = await database.query(
+        "select count(*)::int as total from public.project_tasks where project_id=$1 and business_id=$2",
+        [payload.projectId, business.id],
+      );
+      if (Number(count.rows[0].total) > 0) return;
+      for (const [index, title] of defaultProjectTasks.entries()) {
+        await database.query(
+          "insert into public.project_tasks (business_id,project_id,sort_order,title) values ($1,$2,$3,$4)",
+          [business.id, payload.projectId, index + 1, title],
+        );
+      }
+    });
+  } catch (error) {
+    redirect(`${fallback}?atelierError=${encodeURIComponent(error instanceof Error ? error.message : "Checklist gagal dibuat.")}`);
   }
 
   revalidatePath("/projects");
@@ -219,9 +225,11 @@ export async function updateProjectTaskStatusAction(formData: FormData) {
     status: formData.get("status"),
     taskId: formData.get("taskId"),
   });
+  const updatedAt = formData.get("updatedAt")?.toString() ?? "";
+  if (!updatedAt) redirect(`/projects/${payload.projectId}?atelierError=${encodeURIComponent("Versi pekerjaan tidak tersedia. Muat ulang halaman.")}`);
   const ledger = await createClient();
 
-  const { error } = await ledger
+  const { data, error } = await ledger
     .from("project_tasks")
     .update({
       completed_at:
@@ -230,7 +238,10 @@ export async function updateProjectTaskStatusAction(formData: FormData) {
     })
     .eq("business_id", business.id)
     .eq("id", payload.taskId)
-    .eq("project_id", payload.projectId);
+    .eq("project_id", payload.projectId)
+    .eq("updated_at", updatedAt)
+    .select("updated_at")
+    .maybeSingle<{ updated_at: string }>();
   const fallback = `/projects/${payload.projectId}`;
 
   if (error) {
@@ -238,6 +249,7 @@ export async function updateProjectTaskStatusAction(formData: FormData) {
       `${fallback}?atelierError=${encodeURIComponent(error.message)}`,
     );
   }
+  if (!data) redirect(`${fallback}?atelierError=${encodeURIComponent("Pekerjaan sudah diubah. Muat data terbaru sebelum menyimpan.")}`);
 
   revalidatePath("/projects");
   revalidatePath(fallback);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { formatMaterialSku } from "@/domain/material-sku";
 import {
   calculateQuotationProjectAmounts,
@@ -15,6 +15,7 @@ import {
   type ExpenseCategory,
 } from "@/domain/transaction-types";
 import { formatRupiah } from "@/lib/format";
+import { useSessionDraft } from "@/components/session-resource-provider";
 
 export type EstimationMode = "manual" | "quotation";
 
@@ -99,6 +100,7 @@ type ProjectQuotationEstimatorProps = {
   readonlyCostLines?: QuotationReadonlyCostLine[];
   readonlyMaterialLines?: QuotationReadonlyMaterialLine[];
   stockOptions: QuotationMaterialOption[];
+  draftKey?: string;
 };
 
 type MaterialLineSource = "stock" | "manual";
@@ -756,53 +758,63 @@ export function ProjectQuotationEstimator({
   readonlyCostLines = [],
   readonlyMaterialLines = [],
   stockOptions,
+  draftKey,
 }: ProjectQuotationEstimatorProps) {
-  const [mode, setMode] = useState<EstimationMode>(initialMode);
+  const { draft, setDraft } = useSessionDraft(draftKey ?? "quotation:no-draft");
+  const savedFields = draftKey ? draft?.fields : undefined;
+  const savedPayload = (() => {
+    if (!savedFields?.quotationPayload) return null;
+    try { return JSON.parse(savedFields.quotationPayload) as Record<string, unknown>; }
+    catch { return null; }
+  })();
+  const savedCostLines = Array.isArray(savedPayload?.costLines) ? savedPayload.costLines as Array<Record<string, unknown>> : [];
+  const savedMaterialLines = Array.isArray(savedPayload?.materialLines) ? savedPayload.materialLines as Array<Record<string, unknown>> : [];
+  const [mode, setMode] = useState<EstimationMode>((savedFields?.estimationMode === "quotation" || savedFields?.estimationMode === "manual") ? savedFields.estimationMode : initialMode);
   const [manualQuotedAmount, setManualQuotedAmount] = useState(
-    defaultQuotedAmount,
+    Number(savedFields?.manualQuotedAmountDraft ?? defaultQuotedAmount),
   );
   const [manualEstimatedCostAmount, setManualEstimatedCostAmount] = useState(
-    defaultEstimatedCostAmount,
+    Number(savedFields?.manualEstimatedCostAmountDraft ?? defaultEstimatedCostAmount),
   );
-  const [quoteFinalAmount, setQuoteFinalAmount] = useState(defaultQuotedAmount);
+  const [quoteFinalAmount, setQuoteFinalAmount] = useState(Number(savedPayload?.finalQuotedAmount ?? defaultQuotedAmount));
   const [rentMultiplier, setRentMultiplier] = useState(
-    initialCosting?.rentMultiplier ?? 2,
+    Number(savedPayload?.rentMultiplier ?? initialCosting?.rentMultiplier ?? 2),
   );
   const [sellMultiplier, setSellMultiplier] = useState(
-    initialCosting?.sellMultiplier ?? 3,
+    Number(savedPayload?.sellMultiplier ?? initialCosting?.sellMultiplier ?? 3),
   );
   const [targetMarginPercent, setTargetMarginPercent] = useState(
-    initialCosting?.targetMarginPercent ?? 50,
+    Number(savedPayload?.targetMarginPercent ?? initialCosting?.targetMarginPercent ?? 50),
   );
   const [quotationNotes, setQuotationNotes] = useState(
-    initialCosting?.notes ?? "",
+    String(savedPayload?.notes ?? initialCosting?.notes ?? ""),
   );
   const [materialLines, setMaterialLines] = useState<DraftMaterialLineState[]>(
     () =>
-      initialMaterialLines.map((line, index) => {
+      (savedMaterialLines.length ? savedMaterialLines : initialMaterialLines).map((line, index) => {
         const source =
-          line.source ?? (line.materialItemId ? "stock" : "manual");
+          (line.source as MaterialLineSource | undefined) ?? (line.materialItemId ? "stock" : "manual");
 
         return {
-          description: line.description ?? "",
+          description: String(line.description ?? ""),
           key: `initial-material-${index}`,
-          manualMaterialName: line.manualMaterialName ?? "",
-          manualUnit: line.unit ?? "meter",
+          manualMaterialName: String(line.manualMaterialName ?? ""),
+          manualUnit: (line.unit as MaterialUnit | undefined) ?? "meter",
           manualUnitCost: String(line.unitCostSnapshot ?? 0),
-          materialItemId: line.materialItemId ?? "",
+          materialItemId: String(line.materialItemId ?? ""),
           source,
           usedQuantity: String(line.usedQuantity),
         };
       }),
   );
   const [costLines, setCostLines] = useState<DraftCostLineState[]>(() =>
-    initialCostLines.map((line, index) => ({
+    (savedCostLines.length ? savedCostLines : initialCostLines).map((line, index) => ({
       amount: String(line.amount),
-      category: line.category,
+      category: line.category as ExpenseCategory,
       key: `initial-cost-${index}`,
-      label: line.label,
-      notes: line.notes ?? "",
-      paidTo: line.paidTo ?? "",
+      label: String(line.label ?? ""),
+      notes: String(line.notes ?? ""),
+      paidTo: String(line.paidTo ?? ""),
     })),
   );
 
@@ -882,6 +894,22 @@ export function ProjectQuotationEstimator({
     targetMarginPercent,
   };
 
+  const serializedQuotationPayload = JSON.stringify(quotationPayload);
+  useEffect(() => {
+    if (!draftKey || !draft || draft.pending || draft.completed) return;
+    const fields: Record<string, string> = {
+      ...draft.fields,
+      estimatedCostAmount: String(estimatedCostAmount),
+      estimationMode: mode,
+      manualEstimatedCostAmountDraft: String(manualEstimatedCostAmount),
+      manualQuotedAmountDraft: String(manualQuotedAmount),
+      quotationPayload: serializedQuotationPayload,
+      quotedAmount: String(quotedAmount),
+    };
+    if (Object.keys(fields).every((key) => fields[key] === draft.fields[key])) return;
+    setDraft({ ...draft, fields });
+  }, [draft, draftKey, estimatedCostAmount, manualEstimatedCostAmount, manualQuotedAmount, mode, quotedAmount, serializedQuotationPayload, setDraft]);
+
   function addMaterialLine() {
     const material = stockOptions[0];
 
@@ -919,6 +947,8 @@ export function ProjectQuotationEstimator({
   return (
     <section className="quotation-estimator field-full">
       <input name="estimatedCostAmount" type="hidden" value={estimatedCostAmount} />
+      <input name="manualEstimatedCostAmountDraft" type="hidden" value={manualEstimatedCostAmount} />
+      <input name="manualQuotedAmountDraft" type="hidden" value={manualQuotedAmount} />
       <input name="estimationMode" type="hidden" value={mode} />
       <input name="quotationPayload" type="hidden" value={JSON.stringify(quotationPayload)} />
       <input name="quotedAmount" type="hidden" value={quotedAmount} />

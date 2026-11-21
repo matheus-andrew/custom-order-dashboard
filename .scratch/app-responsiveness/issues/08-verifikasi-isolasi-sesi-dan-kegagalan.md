@@ -1,0 +1,18 @@
+# 08: Verifikasi Isolasi Sesi dan Pemulihan
+
+**Status:** ready-for-agent
+
+**Blocked by:** Tidak ada.
+
+Cache sesi sudah terikat ke profil dan bisnis, disimpan hanya di memori halaman, kedaluwarsa setelah 30 detik, dan mendengar notifikasi perubahan sesi lintas tab.
+
+## Pekerjaan
+
+- Uji pergantian bisnis/profil pada tab yang sama dan tab lain; pastikan snapshot lama segera dibuang.
+- Uji logout/login, error jaringan saat refresh latar, retry, snapshot kedaluwarsa, dan invalidasi setelah mutasi.
+- Pastikan data lama dapat dikenali sebagai stale tetapi tidak tertukar dengan snapshot bisnis baru.
+- Bandingkan jumlah request browser dengan hasil deterministik `session-resources.test.ts` dan catat titik overlay lama serta status lokal baru.
+
+## Selesai jika
+
+Tidak ada data yang bocor lintas sesi, snapshot terakhir bertahan saat refresh gagal dengan pesan jelas, dan request ulang mengikuti batas 30 detik/invalidation.

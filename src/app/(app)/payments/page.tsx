@@ -1,34 +1,16 @@
+"use client";
+
 import {
   paymentTypeLabels,
-  type PaymentType,
 } from "@/domain/transaction-types";
-import { requireCurrentBusiness } from "@/lib/business-context";
 import { formatRupiah } from "@/lib/format";
-import { createClient } from "@/lib/neon/server";
 import Link from "@/components/app-link";
+import { useSessionResource } from "@/components/session-resource-provider";
+import type { PaymentSnapshot } from "@/domain/transaction-snapshot";
 
-type PaymentRow = {
-  amount: number;
-  id: string;
-  paid_at: string;
-  payment_method: string | null;
-  payment_type: PaymentType;
-  projects: { name: string } | null;
-};
-
-export default async function PaymentsPage() {
-  const business = await requireCurrentBusiness();
-  const ledger = await createClient();
-  const { data: payments, error } = await ledger
-    .from("payments")
-    .select("id, payment_type, amount, payment_method, paid_at, projects(name)")
-    .eq("business_id", business.id)
-    .order("paid_at", { ascending: false })
-    .returns<PaymentRow[]>();
-
-  if (error) {
-    throw new Error(error.message);
-  }
+export default function PaymentsPage() {
+  const { data, loading, error, sessionChanged, refresh } = useSessionResource<PaymentSnapshot>("/api/payments");
+  const payments = data ?? [];
 
   return (
     <>
@@ -37,12 +19,14 @@ export default async function PaymentsPage() {
           <p className="muted">Deposit, progress, final, adjustment, refund</p>
           <h1>Pembayaran</h1>
         </div>
-        <a className="button" href="/payments/new">
+        <Link className="button" href="/payments/new">
           Catat Pembayaran
-        </a>
+        </Link>
       </header>
 
-      <section className="table-shell">
+      {error ? <div className="status status-warning" role="alert">{data ? "Menampilkan data terakhir. " : ""}{error} <button className="button-secondary" onClick={() => sessionChanged ? window.location.reload() : void refresh()} type="button">{sessionChanged ? "Muat ulang" : "Coba lagi"}</button></div> : null}
+      {!data && !error ? <p role="status">Memuat pembayaran…</p> : null}
+      {data ? <section className="table-shell" aria-busy={loading}>
         {payments.length > 0 ? (
           <table className="data-table">
             <thead>
@@ -82,7 +66,7 @@ export default async function PaymentsPage() {
             </p>
           </div>
         )}
-      </section>
+      </section> : null}
     </>
   );
 }

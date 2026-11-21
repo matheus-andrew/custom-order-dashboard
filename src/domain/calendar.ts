@@ -18,7 +18,7 @@ export type CalendarMonth = {
   projects: { id: string; name: string; atelier_status: string | null }[];
   roleOptions: string[];
   events: CalendarEvent[];
-  notes: { focus: string; notes: string } | null;
+  notes: { focus: string; notes: string; updatedAt: string } | null;
 };
 
 export type CalendarScheduleKind = "task" | "agenda";

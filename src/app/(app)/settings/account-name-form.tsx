@@ -1,12 +1,24 @@
 "use client";
 
 import { ChevronRight, UserRound } from "lucide-react";
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { useRefreshSessionResource } from "@/components/session-resource-provider";
 import { updateAccountNameAction } from "./actions";
 import styles from "./settings.module.css";
 
 export function AccountNameForm({ name }: { name: string }) {
   const [result, saveName, pending] = useActionState(updateAccountNameAction, null);
+  const refresh = useRefreshSessionResource();
+  const router = useRouter();
+  const lastSaved = useRef<string | null>(null);
+  useEffect(() => {
+    if (result?.name && lastSaved.current !== result.name) {
+      lastSaved.current = result.name;
+      void refresh("/api/settings");
+      router.refresh();
+    }
+  }, [result, refresh, router]);
   const savedName = result?.name ?? name;
 
   return (

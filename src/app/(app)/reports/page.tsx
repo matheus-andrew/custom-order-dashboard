@@ -1,169 +1,28 @@
+"use client";
+
 import Link from "@/components/app-link";
-import {
-  AlertTriangle,
-  ArrowDownRight,
-  ArrowUpRight,
-  CircleDollarSign,
-  Trophy,
-} from "lucide-react";
-import { buildBusinessReport } from "@/domain/business-reports";
-import { projectStatusLabels, type ProjectStatus } from "@/domain/project-status";
-import { requireCurrentBusiness, requireOwner } from "@/lib/business-context";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, CircleDollarSign, Trophy } from "lucide-react";
+import { projectStatusLabels } from "@/domain/project-status";
 import { formatPercent, formatRupiah } from "@/lib/format";
-import { createClient } from "@/lib/neon/server";
+import { useBusinessRole, useSessionResource } from "@/components/session-resource-provider";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import type { ReportSnapshot } from "@/lib/reports/snapshot";
 
-type ProjectRow = {
-  clients: { name: string } | null;
-  deadline_date: string | null;
-  estimated_cost_amount: number;
-  id: string;
-  name: string;
-  quoted_amount: number;
-  status: ProjectStatus;
-};
-
-type PaymentRow = {
-  amount: number;
-  paid_at: string;
-  payment_type: "deposit" | "progress" | "final" | "adjustment" | "refund";
-  project_id: string;
-};
-
-type ExpenseRow = {
-  amount: number;
-  project_id: string;
-  spent_at: string;
-};
-
-type ProjectCostingRow = {
-  id: string;
-  project_id: string;
-};
-
-type SavedMaterialLineRow = {
-  costing_id: string;
-  line_cost: number;
-  saved_at: string | null;
-};
-
-function monthLabel(date = new Date()) {
-  return date.toLocaleDateString("id-ID", {
-    month: "long",
-    year: "numeric",
-  });
+export default function ReportsPage() {
+  const role = useBusinessRole();
+  const router = useRouter();
+  const { data, error, sessionChanged, refresh } = useSessionResource<ReportSnapshot>("/api/reports", role === "owner");
+  useEffect(() => { if (role !== "owner") router.replace("/projects"); }, [role, router]);
+  if (role !== "owner") return <p role="status">Mengalihkan ke proyek…</p>;
+  return <>
+    {error ? <div className="status status-warning" role="alert">{data ? "Menampilkan data terakhir. " : ""}{error} <button className="button-secondary" onClick={() => sessionChanged ? window.location.reload() : void refresh()} type="button">{sessionChanged ? "Muat ulang" : "Coba lagi"}</button></div> : null}
+    {!data && !error ? <p role="status">Memuat laporan…</p> : null}
+    {data ? <ReportView {...data} /> : null}
+  </>;
 }
 
-export default async function ReportsPage() {
-  const business = await requireCurrentBusiness();
-  requireOwner(business);
-
-  const ledger = await createClient();
-  const [
-    { data: projects, error: projectsError },
-    { data: payments, error: paymentsError },
-    { data: expenses, error: expensesError },
-  ] = await Promise.all([
-    ledger
-      .from("projects")
-      .select(
-        "id, name, status, quoted_amount, estimated_cost_amount, deadline_date, clients(name)",
-      )
-      .eq("business_id", business.id)
-      .eq("financial_tracking_enabled", true)
-      .order("created_at", { ascending: false })
-      .returns<ProjectRow[]>(),
-    ledger
-      .from("payments")
-      .select("project_id, payment_type, amount, paid_at")
-      .eq("business_id", business.id)
-      .returns<PaymentRow[]>(),
-    ledger
-      .from("expenses")
-      .select("project_id, amount, spent_at")
-      .eq("business_id", business.id)
-      .returns<ExpenseRow[]>(),
-  ]);
-
-  const firstError = projectsError ?? paymentsError ?? expensesError;
-  if (firstError) {
-    throw new Error(firstError.message);
-  }
-
-  const { data: projectCostings, error: projectCostingsError } = await ledger
-    .from("project_costings")
-    .select("id, project_id")
-    .eq("business_id", business.id)
-    .is("archived_at", null)
-    .returns<ProjectCostingRow[]>();
-
-  if (projectCostingsError) {
-    throw new Error(projectCostingsError.message);
-  }
-
-  const costingProjectById = new Map(
-    (projectCostings ?? []).map((costing) => [costing.id, costing.project_id]),
-  );
-  const costingIds = [...costingProjectById.keys()];
-  const { data: savedMaterialLines, error: savedMaterialLinesError } =
-    costingIds.length > 0
-      ? await ledger
-          .from("project_costing_material_lines")
-          .select("costing_id, line_cost, saved_at")
-          .eq("business_id", business.id)
-          .eq("status", "saved")
-          .in("costing_id", costingIds)
-          .returns<SavedMaterialLineRow[]>()
-      : { data: [] as SavedMaterialLineRow[], error: null };
-
-  if (savedMaterialLinesError) {
-    throw new Error(savedMaterialLinesError.message);
-  }
-
-  const savedMaterialExpenses = (savedMaterialLines ?? []).flatMap((line) => {
-    const projectId = costingProjectById.get(line.costing_id);
-
-    return projectId
-      ? [
-          {
-            amount: Number(line.line_cost),
-            project_id: projectId,
-            spent_at: line.saved_at ?? new Date().toISOString(),
-          },
-        ]
-      : [];
-  });
-
-  const report = buildBusinessReport(
-    (projects ?? []).map((project) => ({
-      clientName: project.clients?.name ?? null,
-      deadlineDate: project.deadline_date,
-      estimatedCostAmount: Number(project.estimated_cost_amount),
-      id: project.id,
-      name: project.name,
-      quotedAmount: Number(project.quoted_amount),
-      status: project.status,
-    })),
-    (payments ?? []).map((payment) => ({
-      amount: Number(payment.amount),
-      paidAt: payment.paid_at,
-      paymentType: payment.payment_type,
-      projectId: payment.project_id,
-    })),
-    [
-      ...(expenses ?? []).map((expense) => ({
-        amount: Number(expense.amount),
-        projectId: expense.project_id,
-        spentAt: expense.spent_at,
-      })),
-      ...savedMaterialExpenses.map((expense) => ({
-        amount: expense.amount,
-        projectId: expense.project_id,
-        spentAt: expense.spent_at,
-      })),
-    ],
-  );
-
-  const reportMonth = monthLabel();
+function ReportView({ businessName, reportMonth, report }: ReportSnapshot) {
   const metrics = [
     {
       color: "red",
@@ -199,7 +58,7 @@ export default async function ReportsPage() {
     <>
       <header className="page-header">
         <div>
-          <p className="page-kicker">{business.name} / owner-only</p>
+          <p className="page-kicker">{businessName} / owner-only</p>
           <h1>Laporan cashflow</h1>
         </div>
       </header>

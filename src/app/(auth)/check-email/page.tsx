@@ -1,5 +1,6 @@
 import { PublicHeader } from "@/components/public-header";
 import { ActionForm } from "@/components/action-form";
+import { PendingSubmitButton } from "@/components/pending-submit-button";
 import Link from "@/components/app-link";
 import { resendVerificationAction, verifyEmailAction } from "../actions";
 
@@ -29,15 +30,15 @@ export default async function CheckEmailPage({
         {params.sent && <p>Kode baru dikirim.</p>}
         {params.email && (
           <>
-            <ActionForm action={verifyEmailAction} className="field">
+            <ActionForm action={verifyEmailAction} className="field" blocking={false}>
               <input type="hidden" name="email" value={params.email} />
               <label htmlFor="otp">Kode verifikasi</label>
               <input className="input" id="otp" name="otp" inputMode="numeric" pattern="[0-9]{6}" required />
-              <button className="button" type="submit">Verifikasi</button>
+              <PendingSubmitButton className="button" pendingLabel="Memverifikasi…">Verifikasi</PendingSubmitButton>
             </ActionForm>
-            <ActionForm action={resendVerificationAction}>
+            <ActionForm action={resendVerificationAction} blocking={false}>
               <input type="hidden" name="email" value={params.email} />
-              <button className="button-secondary" type="submit">Kirim ulang kode</button>
+              <PendingSubmitButton className="button-secondary" pendingLabel="Mengirim…">Kirim ulang kode</PendingSubmitButton>
             </ActionForm>
           </>
         )}

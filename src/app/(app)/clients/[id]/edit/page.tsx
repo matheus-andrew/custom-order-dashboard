@@ -1,8 +1,7 @@
-import { ActionForm } from "@/components/action-form";
+import { VersionedClientForm } from "@/components/versioned-client-form";
 import { notFound } from "next/navigation";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { createClient } from "@/lib/neon/server";
-import { updateClientAction } from "../../actions";
 
 type EditClientPageProps = {
   params: Promise<{ id: string }>;
@@ -15,6 +14,7 @@ type ClientEditRow = {
   name: string;
   notes: string | null;
   phone: string | null;
+  xmin: string;
 };
 
 export default async function EditClientPage({
@@ -27,7 +27,7 @@ export default async function EditClientPage({
 
   const { data: client, error } = await ledger
     .from("clients")
-    .select("id, name, phone, email, notes")
+    .select("id, name, phone, email, notes, xmin")
     .eq("business_id", business.id)
     .eq("id", id)
     .single<ClientEditRow>();
@@ -49,8 +49,7 @@ export default async function EditClientPage({
         </div>
       </header>
 
-      <ActionForm className="card form-grid" action={updateClientAction}>
-        <input name="clientId" type="hidden" value={client.id} />
+      <VersionedClientForm clientId={client.id} initialVersion={client.xmin}>
 
         {query.error ? (
           <p className="status status-danger field-full">{query.error}</p>
@@ -98,12 +97,7 @@ export default async function EditClientPage({
           />
         </div>
 
-        <div className="form-actions field-full">
-          <button className="button" type="submit">
-            Simpan Perubahan
-          </button>
-        </div>
-      </ActionForm>
+      </VersionedClientForm>
     </>
   );
 }

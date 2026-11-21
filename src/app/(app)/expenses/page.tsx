@@ -1,34 +1,16 @@
+"use client";
+
 import {
   expenseCategoryLabels,
-  type ExpenseCategory,
 } from "@/domain/transaction-types";
-import { requireCurrentBusiness } from "@/lib/business-context";
 import { formatRupiah } from "@/lib/format";
-import { createClient } from "@/lib/neon/server";
 import Link from "@/components/app-link";
+import { useSessionResource } from "@/components/session-resource-provider";
+import type { ExpenseSnapshot } from "@/domain/transaction-snapshot";
 
-type ExpenseRow = {
-  amount: number;
-  category: ExpenseCategory;
-  id: string;
-  paid_to: string | null;
-  projects: { name: string } | null;
-  spent_at: string;
-};
-
-export default async function ExpensesPage() {
-  const business = await requireCurrentBusiness();
-  const ledger = await createClient();
-  const { data: expenses, error } = await ledger
-    .from("expenses")
-    .select("id, category, amount, paid_to, spent_at, projects(name)")
-    .eq("business_id", business.id)
-    .order("spent_at", { ascending: false })
-    .returns<ExpenseRow[]>();
-
-  if (error) {
-    throw new Error(error.message);
-  }
+export default function ExpensesPage() {
+  const { data, loading, error, sessionChanged, refresh } = useSessionResource<ExpenseSnapshot>("/api/expenses");
+  const expenses = data ?? [];
 
   return (
     <>
@@ -37,12 +19,14 @@ export default async function ExpensesPage() {
           <p className="muted">Bahan, worker, vendor, transport, revisi</p>
           <h1>Pengeluaran</h1>
         </div>
-        <a className="button" href="/expenses/new">
+        <Link className="button" href="/expenses/new">
           Catat Pengeluaran
-        </a>
+        </Link>
       </header>
 
-      <section className="table-shell">
+      {error ? <div className="status status-warning" role="alert">{data ? "Menampilkan data terakhir. " : ""}{error} <button className="button-secondary" onClick={() => sessionChanged ? window.location.reload() : void refresh()} type="button">{sessionChanged ? "Muat ulang" : "Coba lagi"}</button></div> : null}
+      {!data && !error ? <p role="status">Memuat pengeluaran…</p> : null}
+      {data ? <section className="table-shell" aria-busy={loading}>
         {expenses.length > 0 ? (
           <table className="data-table">
             <thead>
@@ -82,7 +66,7 @@ export default async function ExpensesPage() {
             </p>
           </div>
         )}
-      </section>
+      </section> : null}
     </>
   );
 }

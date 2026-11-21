@@ -1,4 +1,4 @@
-import { ActionForm } from "@/components/action-form";
+import { CreateTransactionForm } from "@/components/create-transaction-form";
 import {
   paymentTypeLabels,
   paymentTypes,
@@ -7,7 +7,6 @@ import {
 import { MoneyInput } from "@/components/money-input";
 import { requireCurrentBusiness } from "@/lib/business-context";
 import { createClient } from "@/lib/neon/server";
-import { createPaymentAction } from "../actions";
 
 type ProjectOption = {
   clients: { name: string } | null;
@@ -50,7 +49,7 @@ export default async function NewPaymentPage({
         </div>
       </header>
 
-      <ActionForm className="card form-grid" action={createPaymentAction}>
+      <CreateTransactionForm kind="payments" disabled={projects.length === 0}>
         <input name="returnTo" type="hidden" value={params.returnTo ?? ""} />
 
         {params.error ? (
@@ -128,12 +127,7 @@ export default async function NewPaymentPage({
           <textarea className="textarea" id="notes" name="notes" />
         </div>
 
-        <div className="form-actions field-full">
-          <button className="button" disabled={projects.length === 0} type="submit">
-            Simpan Pembayaran
-          </button>
-        </div>
-      </ActionForm>
+      </CreateTransactionForm>
     </>
   );
 }

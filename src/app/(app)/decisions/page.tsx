@@ -1,57 +1,32 @@
-import { ActionForm } from "@/components/action-form";
+"use client";
+
 import Link from "@/components/app-link";
-import { createDecisionAction, updateDecisionStatusAction } from "@/app/(app)/workspace/actions";
-import { atelierDecisionStatusLabels, atelierDecisionStatuses, type AtelierDecisionStatus } from "@/domain/atelier-production";
-import { requireCurrentBusiness } from "@/lib/business-context";
-import { createClient } from "@/lib/neon/server";
+import { DecisionStatusForm } from "@/components/decision-status-form";
+import { CreateDecisionForm } from "./create-decision-form";
+import { atelierDecisionStatusLabels } from "@/domain/atelier-production";
+import type { DecisionSnapshot } from "@/domain/decision-snapshot";
+import { useSessionResource } from "@/components/session-resource-provider";
 
-type ProjectOption = { id: string; name: string };
-type DecisionRow = {
-  assigned_to: string | null;
-  id: string;
-  notes: string | null;
-  project_id: string;
-  projects: { name: string } | null;
-  reviewer_region: string | null;
-  status: AtelierDecisionStatus;
-  target_date: string | null;
-  title: string;
-};
-
-export default async function DecisionsPage() {
-  const business = await requireCurrentBusiness();
-  const ledger = await createClient();
-  const [projectResult, decisionResult] = await Promise.all([
-    ledger.from("projects").select("id, name").eq("business_id", business.id).order("name", { ascending: true }).returns<ProjectOption[]>(),
-    ledger.from("project_decisions").select("id, project_id, title, status, assigned_to, reviewer_region, target_date, notes, projects(name)")
-      .eq("business_id", business.id).order("target_date", { ascending: true }).returns<DecisionRow[]>(),
-  ]);
-  const error = projectResult.error ?? decisionResult.error;
-  if (error) throw new Error(error.message);
-  const projects = projectResult.data ?? [];
-  const decisions = decisionResult.data ?? [];
+export default function DecisionsPage() {
+  const { data, loading, error, sessionChanged, refresh } = useSessionResource<DecisionSnapshot>("/api/decisions");
+  const projects = data?.projects ?? [];
+  const decisions = data?.decisions ?? [];
 
   return (
     <>
       <header className="page-header">
         <div><p className="muted">Keputusan desain dan pekerjaan yang perlu ditinjau</p><h1>Keputusan</h1><p className="muted">Catat opsi yang perlu persetujuan agar review tidak hilang di chat.</p></div>
-        <span className="status status-warning">{decisions.filter((decision) => decision.status === "needs_checking" || decision.status === "tentative").length} menunggu</span>
+        {data ? <span className="status status-warning">{decisions.filter((decision) => decision.status === "needs_checking" || decision.status === "tentative").length} menunggu</span> : null}
       </header>
 
-      <section className="content-grid">
+      {error ? <div className="status status-warning" role="alert">{data ? "Menampilkan data terakhir. " : ""}{error} <button className="button-secondary" onClick={() => sessionChanged ? window.location.reload() : void refresh()} type="button">{sessionChanged ? "Muat ulang" : "Coba lagi"}</button></div> : null}
+      {!data && !error ? <p role="status">Memuat keputusan…</p> : null}
+
+      {data ? <section className="content-grid" aria-busy={loading}>
         <article className="card">
           <div className="section-heading"><div><p className="muted">Tambahkan konteks</p><h2>Keputusan baru</h2></div></div>
           {projects.length ? (
-            <ActionForm action={createDecisionAction} className="form-grid">
-              <label className="field field-full"><span>Proyek</span><select className="input" name="projectId" required>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-              <label className="field field-full"><span>Yang perlu diputuskan</span><input className="input" name="title" placeholder="Contoh: pilih arah draping bodice" required /></label>
-              <label className="field"><span>Penanggung jawab review</span><input className="input" name="assignedTo" placeholder="Nama atau peran" /></label>
-              <label className="field"><span>Lokasi / zona reviewer</span><input className="input" name="reviewerRegion" placeholder="Jepang" /></label>
-              <label className="field"><span>Target review</span><input className="input" name="targetDate" type="date" /></label>
-              <label className="field"><span>Status awal</span><select className="input" defaultValue="needs_checking" name="status">{atelierDecisionStatuses.map((status) => <option key={status} value={status}>{atelierDecisionStatusLabels[status]}</option>)}</select></label>
-              <label className="field field-full"><span>Catatan / opsi</span><textarea className="input" name="notes" rows={3} /></label>
-              <button className="button field-full" type="submit">Simpan keputusan</button>
-            </ActionForm>
+            <CreateDecisionForm projects={projects} />
           ) : <p className="muted">Buat proyek terlebih dahulu.</p>}
         </article>
 
@@ -66,19 +41,14 @@ export default async function DecisionsPage() {
                   {decision.notes ? <p>{decision.notes}</p> : null}
                   <div className="decision-actions">
                     <Link className="button-secondary" href={`/projects/${decision.project_id}`}>Buka proyek</Link>
-                    <ActionForm action={updateDecisionStatusAction} className="inline-form">
-                      <input name="decisionId" type="hidden" value={decision.id} />
-                      <input name="projectId" type="hidden" value={decision.project_id} />
-                      <select aria-label="Status keputusan" className="input" defaultValue={decision.status} name="status">{atelierDecisionStatuses.map((status) => <option key={status} value={status}>{atelierDecisionStatusLabels[status]}</option>)}</select>
-                      <button className="button-secondary" type="submit">Perbarui</button>
-                    </ActionForm>
+                    <DecisionStatusForm decisionId={decision.id} projectId={decision.project_id} status={decision.status} updatedAt={decision.updated_at} />
                   </div>
                 </div>
               ))}
             </div>
           ) : <div className="empty-state"><h3>Belum ada keputusan yang tercatat</h3><p className="muted">Tambahkan review yang butuh persetujuan atau pilih status tentative untuk opsi yang masih menunggu.</p></div>}
         </article>
-      </section>
+      </section> : null}
     </>
   );
 }
