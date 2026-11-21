@@ -10,9 +10,15 @@ Gunakan hasil dari [ExecPlan Kalender](../../../.agent/plans/EXECPLAN_CALENDAR_R
 
 ## Kriteria penerimaan
 
-- [ ] Inventarisasi halaman dan interaksi rutin. Ukur jumlah request serta titik munculnya overlay sebelum perubahan. Buat tiket implementasi per alur agar hasilnya bisa diverifikasi bertahap.
+- [x] Inventarisasi halaman dan interaksi rutin. Ukur jumlah request serta titik munculnya overlay sebelum perubahan. Buat tiket implementasi per alur agar hasilnya bisa diverifikasi bertahap.
 - [ ] Terapkan filter, pengurutan, dan perubahan tampilan di browser jika data yang diperlukan sudah tersedia. Pertahankan URL yang bisa dibagikan pada filter yang sudah mendukungnya.
-- [ ] Tampilkan data sesi yang masih bisa dipakai segera dan segarkan di belakang layar bila sesuai. Untuk data yang belum tersedia, tempatkan indikator pada area yang menunggu data.
-- [ ] Gunakan progres pada tombol atau item untuk simpan rutin. Tampilkan perubahan operasional sementara hanya jika kegagalan dapat dipulihkan dan retry aman dari duplikasi.
-- [ ] Tampilkan perubahan saldo, stok, HPP, dan laba setelah konfirmasi server. Pertahankan otorisasi dan isolasi data bisnis pada setiap permintaan.
+- [x] Tampilkan data sesi yang masih bisa dipakai segera dan segarkan di belakang layar bila sesuai. Untuk data yang belum tersedia, tempatkan indikator pada area yang menunggu data.
+- [x] Gunakan progres pada tombol atau item untuk simpan rutin. Tampilkan perubahan operasional sementara hanya jika kegagalan dapat dipulihkan dan retry aman dari duplikasi.
+- [x] Tampilkan perubahan saldo, stok, HPP, dan laba setelah konfirmasi server. Pertahankan otorisasi dan isolasi data bisnis pada setiap permintaan.
 - [ ] Verifikasi alur yang diubah pada desktop dan mobile, termasuk respons lambat, kegagalan, retry, dan jumlah request setelah perubahan.
+
+## Progress (2026-11-21)
+
+Implementasi lintas halaman sudah tersedia dan tervalidasi otomatis. Cache sesi, refresh latar belakang, feedback lokal pada tombol, idempotensi retry, optimistic locking, dan nilai finansial/stok yang hanya diperbarui dari respons server telah diterapkan. Pengukuran request menunjukkan kunjungan ulang terkonfirmasi tidak meminta ulang data selama TTL; detailnya tercatat di ExecPlan.
+
+Verifikasi browser lintas alur belum lengkap: beberapa kegagalan refresh, isolasi staff, dan alur yang memerlukan data terisolasi masih terbuka pada tiket 02–08. Tiket 09 juga menunggu keputusan rollout karena runner production akan menerapkan migrasi account deletion yang belum tercatat selain migrasi stok.
