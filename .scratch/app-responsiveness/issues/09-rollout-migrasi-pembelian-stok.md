@@ -27,9 +27,13 @@ Migrasi terdaftar pada target yang disetujui, fungsi lama tetap kompatibel, veri
 
 ## Prosedur rollout dan pemulihan
 
-1. Pertahankan migrasi account deletion di luar rollout ini kecuali maintainer secara terpisah menyetujui perubahan tersebut. Sebelum production, pilih cara migrasi yang hanya menjalankan migrasi stok atau tinjau dan setujui kedua migrasi tertunda secara eksplisit.
-2. Setelah target dan koneksi langsung disetujui, migrator menjalankan DDL dan mencatat migrasi di dalam transaksi. Kegagalan sebelum commit me-rollback seluruh perubahan. Periksa registry, RPC, kolom, dan indeks sesudah commit tanpa membuat pembelian uji di production.
+1. Pertahankan migrasi account deletion di luar rollout ini kecuali maintainer secara terpisah menyetujuinya. `scripts/apply-stock-idempotency-migration.mjs` menyediakan jalur terarah untuk migrasi stok; jalankan tanpa argumen untuk preflight read-only.
+2. Setelah database target dan koneksi langsung disetujui, jalankan skrip terarah dengan `--apply`. Skrip mengunci migrasi, memeriksa prasyarat Neon, menjalankan satu file SQL, memeriksa registry/RPC/kolom/indeks sebelum commit, lalu mencatat migrasi. Kegagalan sebelum commit me-rollback seluruh perubahan. Jangan membuat pembelian uji di production.
 3. Jika versi aplikasi bermasalah setelah commit, rollback deployment aplikasi. Biarkan kolom, indeks, dan RPC aditif tetap terpasang agar request ID pembelian yang sudah tercatat tidak hilang. Jangan menghapus objek tersebut sebagai rollback rutin; penghapusan perlu migrasi terpisah setelah dipastikan tidak ada request yang bergantung padanya.
 4. Jalankan skrip retry dan konkurensi hanya pada staging atau branch sementara. Kedua skrip membuat transaksi uji; skrip konkurensi menyimpan baris uji di branch-nya.
 
-**Status tetap `ready-for-human`:** perlu keputusan maintainer apakah hanya migrasi stok yang akan di-rollout melalui jalur terarah atau kedua migrasi tertunda akan disetujui. Tidak ada migrasi production yang dijalankan.
+## Jalur migrasi terarah (2026-11-22)
+
+`scripts/apply-stock-idempotency-migration.mjs` menyediakan jalur sempit setelah review SQL menemukan migrasi account deletion terpisah masih pending. Tanpa argumen, skrip hanya menjalankan preflight dalam transaksi read-only. Setelah target disetujui, `--apply` menjalankan satu migrasi stok dengan advisory lock, memeriksa prasyarat Neon, dan memverifikasi fungsi, indeks, kolom, serta catatan registry sebelum commit. Node syntax check, targeted/repository ESLint, typecheck, `npm test` (39 file / 144 tes), dan `npm run build` lulus. Skrip belum dijalankan terhadap database; target production dan uji form hasil migrasi tetap menunggu persetujuan dan app/database terisolasi.
+
+**Status tetap `ready-for-human`:** jalur terarah untuk migrasi stok sudah tersedia. Perlu persetujuan maintainer atas database target dan pelaksanaan DDL production, kemudian verifikasi formulir aman pada app/database terisolasi. Tidak ada migrasi production yang dijalankan.
