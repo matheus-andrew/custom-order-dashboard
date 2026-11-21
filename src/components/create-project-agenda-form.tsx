@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } fro
 import { useRouter } from "next/navigation";
 import type { CalendarEvent, CalendarSaveResult } from "@/domain/calendar";
 import { useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
+import { captureProjectAgendaDraft } from "@/lib/project-agenda-draft";
 
 export function CreateProjectAgendaForm({ onCreated, projectId, children }: { onCreated?: (event: CalendarEvent) => void; projectId: string; children: ReactNode }) {
   const router = useRouter();
@@ -71,9 +72,8 @@ export function CreateProjectAgendaForm({ onCreated, projectId, children }: { on
   const isPending = saving || Boolean(draft?.pending);
   const error = draft?.error;
   return <form ref={formRef} className="form-stack" onSubmit={submit} onChange={(event) => {
-    if (!draft || draft.pending || draft.completed) return;
-    const fields = Object.fromEntries([...new FormData(event.currentTarget)].map(([name, value]) => [name, String(value)]));
-    setDraft({ ...draft, fields });
+    if (draft?.pending || draft?.completed) return;
+    setDraft(captureProjectAgendaDraft(draft, new FormData(event.currentTarget), () => crypto.randomUUID()));
   }}>
     <input name="projectId" type="hidden" value={projectId} />
     <div inert={isPending || Boolean(draft?.completed)} style={{ display: "contents" }}>{children}</div>
