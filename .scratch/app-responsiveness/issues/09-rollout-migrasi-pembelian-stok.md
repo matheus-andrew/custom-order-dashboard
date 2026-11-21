@@ -69,3 +69,7 @@ Catatan Final review di atas dibuat sebelum follow-up ticket 03. Alur pembelian 
 ### 2026-11-22 — Registry staging branch
 
 Query `READ ONLY` pada `ledger-migration-staging` menemukan 11 migrasi tercatat. Migrasi account deletion sudah ada; migrasi idempotensi pembelian stok belum ada. Bersama preflight yang lulus, ini menunjukkan runner terarah dapat menjaga scope stok pada branch tersebut tanpa menjalankan runner umum. Tidak ada DDL atau perubahan registry; branch dan aksi `--apply` tetap perlu persetujuan eksplisit.
+
+### 2026-11-22 — Guard form legacy
+
+Audit sumber menemukan submit pembelian stok adalah satu-satunya `ActionForm` yang masih memakai overlay penuh; kondisi ini hanya aktif ketika endpoint retry idempoten belum tersedia. Mode dengan request ID sudah memakai feedback lokal. Guard legacy tetap diperlukan karena fungsi lama tidak mengenali ID retry, sehingga navigasi saat transaksi ambigu dapat membuat pengguna mengulang dan menambah pembelian kedua. Hilangkan guard hanya setelah migrasi disetujui, diterapkan pada target terverifikasi, dan mode baru diperiksa di app/database nonproduction.
