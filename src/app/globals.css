@@ -1339,6 +1339,11 @@ textarea {
   overflow: hidden;
 }
 
+.data-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .local-list-toolbar {
   align-items: end;
   border-bottom: 1px solid var(--product-line);

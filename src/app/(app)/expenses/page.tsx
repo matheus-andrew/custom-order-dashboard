@@ -64,35 +64,37 @@ export default function ExpensesPage() {
           totalCount={expenses.length}
         /> : null}
         {expenses.length > 0 && visibleExpenses.length > 0 ? (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Proyek</th>
-                <th>Kategori</th>
-                <th>Nominal</th>
-                <th>Dibayar ke</th>
-                <th>Tanggal</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleExpenses.map((expense) => (
-                <tr key={expense.id}>
-                  <td>{expense.projects?.name ?? "-"}</td>
-                  <td>{expenseCategoryLabels[expense.category]}</td>
-                  <td>{formatRupiah(expense.amount)}</td>
-                  <td>{expense.paid_to || "-"}</td>
-                  <td>
-                    {new Date(expense.spent_at).toLocaleDateString("id-ID")}
-                    <p>
-                      <Link className="muted" href={`/expenses/${expense.id}/edit`}>
-                        Edit
-                      </Link>
-                    </p>
-                  </td>
+          <div className="data-table-scroll" role="region" aria-label="Tabel pengeluaran" tabIndex={0}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Proyek</th>
+                  <th>Kategori</th>
+                  <th>Nominal</th>
+                  <th>Dibayar ke</th>
+                  <th>Tanggal</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {visibleExpenses.map((expense) => (
+                  <tr key={expense.id}>
+                    <td>{expense.projects?.name ?? "-"}</td>
+                    <td>{expenseCategoryLabels[expense.category]}</td>
+                    <td>{formatRupiah(expense.amount)}</td>
+                    <td>{expense.paid_to || "-"}</td>
+                    <td>
+                      {new Date(expense.spent_at).toLocaleDateString("id-ID")}
+                      <p>
+                        <Link className="muted" href={`/expenses/${expense.id}/edit`}>
+                          Edit
+                        </Link>
+                      </p>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : expenses.length > 0 ? (
           <div className="empty-state">
             <h2>Tidak ada pengeluaran yang cocok</h2>

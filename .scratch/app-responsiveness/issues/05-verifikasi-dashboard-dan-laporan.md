@@ -8,8 +8,8 @@ Dashboard dan laporan memakai snapshot server khusus owner serta cache sesi. Len
 
 ## Pekerjaan
 
-- Pastikan akun staff tidak menerima snapshot finansial owner dan diarahkan ke Proyek.
-- Pada data terisolasi, ubah pembayaran/pengeluaran lalu pastikan dashboard dan laporan menyegarkan nilai server.
+- [ ] Pastikan akun staff tidak menerima snapshot finansial owner dan diarahkan ke Proyek.
+- [x] Pada data terisolasi, ubah pembayaran/pengeluaran lalu pastikan dashboard dan laporan menyegarkan nilai server.
 - Simulasikan kegagalan refresh setelah snapshot tersedia; pertahankan data terakhir dan tampilkan status/retry.
 - Periksa tab dashboard, navigasi proyek lalu kembali, laporan, dan overflow pada 1440 × 900 serta 390 × 844.
 - Catat jumlah request saat buka awal, revisit cepat, snapshot kedaluwarsa, dan invalidasi.
@@ -26,4 +26,8 @@ Pada server lokal yang memakai branch production, dashboard dan laporan diperiks
 
 Jalur laporan → proyek → kembali ke laporan diperiksa dalam mode baca-saja pada 1440 × 900 dan 390 × 844. Snapshot laporan tetap tampil setelah kembali, overlay global tidak muncul, dan lebar konten terukur 1425/1440 px pada desktop serta 375/390 px pada mobile. Pemeriksaan menemukan nilai `Rp 15.000.000` terpecah sehingga digit terakhir berdiri sendiri di kartu KPI desktop. Nilai biasa kini tetap satu baris; nilai yang lebih panjang dapat membungkus di pemisah ribuan. Kartu serta halaman laporan diperiksa ulang pada kedua viewport. Titik bungkus untuk nilai panjang diperiksa dari markup, tetapi tidak divisualisasikan dengan data laporan yang lebih besar. Tidak ada transaksi atau mutasi akun yang dikirim. Tes 36 file / 133 kasus, lint, typecheck, build, dan review standar/spec lulus.
 
-Masih terbuka: verifikasi staff di browser, refresh setelah mutasi finansial terisolasi, kegagalan refresh browser, dan jumlah request pada kunjungan awal/revisit/kedaluwarsa/invalidasi.
+Masih terbuka: verifikasi staff di browser dan kegagalan refresh setelah data pernah tampil. Pengujian jumlah request dan refresh sesudah mutasi finansial dicatat pada follow-up berikut.
+
+## Follow-up data dan cache (2026-11-22)
+
+Pada branch Neon disposable `codex-stock-retry-20261121`, pembayaran dan pengeluaran sintetis dikonfirmasi pada Dashboard dan Laporan: kartu kas masuk menjadi Rp 59.877 dan biaya menjadi Rp 74.643. Navigasi dalam 30 detik dari Pengeluaran ke Laporan lalu kembali menghasilkan satu request API per resource yang pertama kali dikunjungi dan nol request kedua untuk snapshot Pengeluaran yang masih segar. Ini sesuai dengan tes request-count deterministik pada store sesi. Staff snapshot/redirect dan kegagalan refresh setelah data pernah tampil masih perlu verifikasi terisolasi.

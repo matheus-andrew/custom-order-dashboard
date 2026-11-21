@@ -64,35 +64,37 @@ export default function PaymentsPage() {
           totalCount={payments.length}
         /> : null}
         {payments.length > 0 && visiblePayments.length > 0 ? (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Proyek</th>
-                <th>Tipe</th>
-                <th>Nominal</th>
-                <th>Tanggal</th>
-                <th>Metode</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visiblePayments.map((payment) => (
-                <tr key={payment.id}>
-                  <td>{payment.projects?.name ?? "-"}</td>
-                  <td>{paymentTypeLabels[payment.payment_type]}</td>
-                  <td>{formatRupiah(payment.amount)}</td>
-                  <td>{new Date(payment.paid_at).toLocaleDateString("id-ID")}</td>
-                  <td>
-                    {payment.payment_method || "-"}
-                    <p>
-                      <Link className="muted" href={`/payments/${payment.id}/edit`}>
-                        Edit
-                      </Link>
-                    </p>
-                  </td>
+          <div className="data-table-scroll" role="region" aria-label="Tabel pembayaran" tabIndex={0}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Proyek</th>
+                  <th>Tipe</th>
+                  <th>Nominal</th>
+                  <th>Tanggal</th>
+                  <th>Metode</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {visiblePayments.map((payment) => (
+                  <tr key={payment.id}>
+                    <td>{payment.projects?.name ?? "-"}</td>
+                    <td>{paymentTypeLabels[payment.payment_type]}</td>
+                    <td>{formatRupiah(payment.amount)}</td>
+                    <td>{new Date(payment.paid_at).toLocaleDateString("id-ID")}</td>
+                    <td>
+                      {payment.payment_method || "-"}
+                      <p>
+                        <Link className="muted" href={`/payments/${payment.id}/edit`}>
+                          Edit
+                        </Link>
+                      </p>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : payments.length > 0 ? (
           <div className="empty-state">
             <h2>Tidak ada pembayaran yang cocok</h2>
