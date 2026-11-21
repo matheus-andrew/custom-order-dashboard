@@ -17,3 +17,7 @@ Klien dan Bahan menggunakan snapshot sesi, refresh latar, dan penyimpanan draft.
 ## Selesai jika
 
 Tidak ada duplikasi atau kebocoran bisnis, perubahan saldo/stok hanya muncul dari respons server yang dikonfirmasi, dan error serta retry bisa dipulihkan di desktop dan mobile.
+
+## Catatan verifikasi (2026-11-21)
+
+Formulir pembelian stok inline tampil di aplikasi lokal pada branch Neon terisolasi yang memiliki fungsi migrasi idempoten. Desktop 1440 × 900 dan mobile 390 × 844 diperiksa; tidak ada overlay global atau overflow horizontal. Tidak ada transaksi stok uji dikirim, sehingga retry sukses, invalidasi setelah simpan, dan state kegagalan masih perlu verifikasi.
