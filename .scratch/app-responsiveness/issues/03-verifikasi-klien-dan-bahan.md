@@ -20,4 +20,4 @@ Tidak ada duplikasi atau kebocoran bisnis, perubahan saldo/stok hanya muncul dar
 
 ## Catatan verifikasi (2026-11-21)
 
-Formulir pembelian stok inline tampil di aplikasi lokal pada branch Neon terisolasi yang memiliki fungsi migrasi idempoten. Desktop 1440 × 900 dan mobile 390 × 844 diperiksa; tidak ada overlay global atau overflow horizontal. Tidak ada transaksi stok uji dikirim, sehingga retry sukses, invalidasi setelah simpan, dan state kegagalan masih perlu verifikasi.
+Formulir pembelian stok inline tampil pada branch Neon terisolasi yang memiliki fungsi migrasi idempoten. Desktop 1440 × 900 dan mobile 390 × 844 diperiksa; tidak ada overlay global atau overflow horizontal. Tidak ada pembelian stok uji dikirim. Pada branch yang sama dibuat satu klien fiktif tanpa data kontak; tombol menampilkan status simpan, navigasi saat simpan tetap selesai, dan klien terkonfirmasi muncul di daftar serta detail. Branch berakhir 2026-11-22 16:00 UTC; tidak ada penulisan ke produksi. Retry dengan respons hilang, invalidasi stok setelah simpan, dan pemulihan kegagalan browser masih perlu diverifikasi.
