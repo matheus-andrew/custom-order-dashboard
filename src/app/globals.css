@@ -665,6 +665,12 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+.report-kpi-value {
+  font-size: clamp(1rem, 1.7vw, 1.625rem);
+  overflow-wrap: normal;
+  white-space: normal;
+}
+
 .content-grid {
   display: grid;
   gap: 14px;

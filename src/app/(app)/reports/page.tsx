@@ -73,7 +73,15 @@ function ReportView({ businessName, reportMonth, report }: ReportSnapshot) {
               <metric.icon aria-hidden size={28} />
             </span>
             <div className="kpi-label">{metric.label}</div>
-            <div className="kpi-value">{metric.value}</div>
+            <div className="kpi-value report-kpi-value">
+              {metric.value.split(".").map((group, index, groups) => (
+                <span key={`${metric.label}-${index}`}>
+                  {group}
+                  {index < groups.length - 1 ? "." : ""}
+                  {index < groups.length - 1 ? <wbr /> : null}
+                </span>
+              ))}
+            </div>
             <p className="muted">{metric.detail}</p>
           </article>
         ))}
