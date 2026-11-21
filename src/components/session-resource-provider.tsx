@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { SessionResources, type ResourceSnapshot, type SessionDraft } from "@/lib/session-resources";
-import { broadcastSessionChange } from "@/lib/session-broadcast";
+import { broadcastSessionChange, subscribeToSessionChanges } from "@/lib/session-broadcast";
 import { captureSessionFormDraft } from "@/lib/session-form-draft";
 
 const Context = createContext<SessionResources | null>(null);
@@ -12,14 +12,7 @@ const initialSnapshot: ResourceSnapshot<never> = { data: null, loading: false, e
 export function SessionResourceProvider({ scope, role, children }: { scope: string; role: "owner" | "staff"; children: ReactNode }) {
   const [store] = useState(() => new SessionResources(scope));
   useEffect(() => {
-    let channel: BroadcastChannel | null = null;
-    try {
-      channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("project-ledger-session");
-      if (channel) channel.onmessage = (event: MessageEvent) => { if (event.data === "changed") store.clear(); };
-    } catch { /* Storage events and server scope checks still protect the session. */ }
-    const onStorage = (event: StorageEvent) => { if (event.key === "project-ledger-session-change") store.clear(); };
-    window.addEventListener("storage", onStorage);
-    return () => { channel?.close(); window.removeEventListener("storage", onStorage); };
+    return subscribeToSessionChanges(() => store.clear());
   }, [store]);
   return <Context.Provider value={store}><BusinessRoleContext.Provider value={role}>{children}</BusinessRoleContext.Provider></Context.Provider>;
 }

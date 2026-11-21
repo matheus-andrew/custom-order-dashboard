@@ -3,6 +3,7 @@
 import { Trash2 } from "lucide-react";
 import { useActionState, useRef, useState } from "react";
 import type { OwnedBusiness } from "@/lib/neon/account-deletion";
+import { broadcastSessionChange } from "@/lib/session-broadcast";
 import { deleteAccountAction } from "./actions";
 import styles from "./settings.module.css";
 
@@ -41,7 +42,7 @@ export function DeleteAccount({ businesses, disabled = false }: { businesses: Ow
         ) : (
           <p>Akun dan keanggotaan Anda akan dihapus. Data bisnis tempat Anda bekerja tetap tersedia bagi anggota lain.</p>
         )}
-        <form action={submit} aria-busy={pending}>
+        <form action={submit} aria-busy={pending} onSubmitCapture={() => broadcastSessionChange()}>
           <div className="field">
             <label htmlFor="deleteAccountPassword">Kata sandi</label>
             <input className="input" id="deleteAccountPassword" name="password" type="password"
