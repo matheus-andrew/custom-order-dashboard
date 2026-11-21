@@ -26,19 +26,21 @@ function fixture() {
     const filters = new Map<string, unknown>();
     let operation: "select" | "update" = "select";
     let changes: Row = {};
+    let selectedColumns: string[] | null = null;
     const matching = () => rows[table].filter((row) => [...filters].every(([key, value]) => row[key] === value));
+    const projectRow = (row: Row) => selectedColumns ? Object.fromEntries(selectedColumns.map((column) => [column, row[column]])) : { ...row };
     const query = {
-      select: () => query,
+      select: (columns = "*") => { selectedColumns = columns === "*" ? null : columns.split(",").map((column) => column.trim()); return query; },
       eq: (key: string, value: unknown) => { filters.set(key, value); return query; },
       order: () => query,
       limit: () => query,
-      returns: async () => ({ data: matching().sort((a, b) => Number(b.sort_order) - Number(a.sort_order)).slice(0, 1), error: null }),
+      returns: async () => ({ data: matching().sort((a, b) => Number(b.sort_order) - Number(a.sort_order)).slice(0, 1).map(projectRow), error: null }),
       update: (values: Row) => { operation = "update"; changes = values; return query; },
       maybeSingle: async () => {
         const row = matching()[0];
         if (!row) return { data: null, error: null };
         if (operation === "update") Object.assign(row, changes, { updated_at: `revision-${++revision}` });
-        return { data: { ...row }, error: null };
+        return { data: projectRow(row), error: null };
       },
       insert: async (row: Row) => {
         if (rows[table].some((item) => item.id === row.id)) return { data: null, error: { message: "duplicate" } };

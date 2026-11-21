@@ -642,7 +642,8 @@ export async function createProjectQualityCheckAction(formData: FormData) {
   const saved = await ledger.from("project_quality_checks").select("id, title, notes, sort_order, status, updated_at")
     .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", requestId.data)
     .maybeSingle<ProjectQualityCheckSnapshot>();
-  if (saved.error || !saved.data || Object.entries(record).some(([key, value]) => saved.data?.[key as keyof ProjectQualityCheckSnapshot] !== value)) {
+  const submittedFields = { id: record.id, title: record.title, notes: record.notes };
+  if (saved.error || !saved.data || Object.entries(submittedFields).some(([key, value]) => saved.data?.[key as keyof ProjectQualityCheckSnapshot] !== value)) {
     return { ok: false, error: "Pemeriksaan belum dapat dipastikan tersimpan. Periksa koneksi dan coba lagi tanpa mengubah isian." };
   }
   revalidatePath(`/projects/${payload.projectId}`);

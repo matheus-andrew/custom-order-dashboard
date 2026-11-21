@@ -1,8 +1,16 @@
 function splitTimestamp(value: string) {
-  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/i.exec(value);
+  const match = /^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)$/i.exec(value);
   if (!match) return { wholeSecond: Number.NaN, fraction: "" };
+  const zone = match[3].toUpperCase();
+  const normalizedZone = zone === "Z"
+    ? zone
+    : /^[+-]\d{2}$/.test(zone)
+      ? `${zone}:00`
+      : /^[+-]\d{4}$/.test(zone)
+        ? `${zone.slice(0, 3)}:${zone.slice(3)}`
+        : zone;
   return {
-    wholeSecond: Date.parse(`${match[1]}${match[3]}`),
+    wholeSecond: Date.parse(`${match[1].replace(" ", "T")}${normalizedZone}`),
     fraction: match[2] ?? "",
   };
 }
