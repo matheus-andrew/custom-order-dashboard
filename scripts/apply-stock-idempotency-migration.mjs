@@ -32,6 +32,10 @@ async function readStockRetryObjects(database) {
   return objects;
 }
 
+function hasStockRetryFeature(objects) {
+  return objects.has_request_id && objects.has_request_index && objects.has_once_function;
+}
+
 const client = new pg.Client({ connectionString: url });
 let connected = false;
 try {
@@ -57,7 +61,7 @@ try {
     [migrationName],
   );
   const objects = await readStockRetryObjects(client);
-  const featureInstalled = objects.has_request_id && objects.has_request_index && objects.has_once_function;
+  const featureInstalled = hasStockRetryFeature(objects);
   const featurePartiallyInstalled = objects.has_request_id || objects.has_request_index || objects.has_once_function;
 
   if (migration.applied) {
@@ -80,7 +84,7 @@ try {
       "select exists(select 1 from ledger_private.schema_migrations where name = $1) as recorded",
       [migrationName],
     );
-    if (!verification.has_request_id || !verification.has_request_index || !verification.has_once_function || !record.recorded) {
+    if (!hasStockRetryFeature(verification) || !record.recorded) {
       throw new Error("Post-migration verification failed; the transaction will be rolled back.");
     }
 
