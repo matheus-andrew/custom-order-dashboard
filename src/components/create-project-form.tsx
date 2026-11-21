@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
+import { captureTemporalInputDraft, useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
 type CreateProjectDraftData = { existingProjectId?: string };
 
 const draftKey = "project:create";
@@ -11,7 +11,7 @@ const controlledFields = new Set(["requestId", "estimatedCostAmount", "manualEst
 export function CreateProjectForm({ children }: { children: ReactNode }) {
   const router = useRouter();
   const refreshResource = useRefreshSessionResource();
-  const { draft, setDraft, clearDraft } = useSessionDraft<CreateProjectDraftData>(draftKey);
+  const { draft, setDraft, clearDraft, captureForm } = useSessionDraft<CreateProjectDraftData>(draftKey);
   const formRef = useRef<HTMLFormElement>(null);
   const restored = useRef(false);
   const submitting = useRef(false);
@@ -55,13 +55,14 @@ export function CreateProjectForm({ children }: { children: ReactNode }) {
 
   const isPending = pending || Boolean(draft?.pending);
   const locked = isPending || Boolean(draft?.completed) || Boolean(draft?.uncertain) || Boolean(draft?.data?.existingProjectId);
-  return <form ref={formRef} className="card form-grid" onSubmit={submit} onChange={event => {
+  function captureFormDraft(form: HTMLFormElement) {
     if (locked) return;
-    const fields = Object.fromEntries([...new FormData(event.currentTarget)].map(([name, value]) => [name, String(value)]));
-    const requestId = crypto.randomUUID();
-    fields.requestId = requestId;
-    setDraft({ requestId, fields, pending: false, error: null });
-  }}>
+    captureForm(form, (captured) => ({ requestId: captured.requestId }));
+  }
+
+  return <form ref={formRef} className="card form-grid" onSubmit={submit} onChange={event => {
+    captureFormDraft(event.currentTarget);
+  }} onInput={event => captureTemporalInputDraft(event, captureFormDraft)}>
     <input name="requestId" type="hidden" value={draft?.requestId ?? ""} readOnly />
     <div inert={locked} style={{ display: "contents" }}>{children}</div>
     {draft?.error ? <p className="status status-warning field-full" role="alert">{draft.error}</p> : null}

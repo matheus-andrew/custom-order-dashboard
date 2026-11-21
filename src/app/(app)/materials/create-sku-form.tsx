@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, useTransition, type FormEvent, type 
 import { useRouter } from "next/navigation";
 import { createMaterialItemAction } from "./actions";
 import { useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
+import { captureSessionFormDraft } from "@/lib/session-form-draft";
 
 export function CreateSkuForm({ children, draftKey, nextStep }: { children: ReactNode; draftKey: string; nextStep?: "purchaseStock" }) {
   const router = useRouter();
@@ -59,9 +60,8 @@ export function CreateSkuForm({ children, draftKey, nextStep }: { children: Reac
 
   const isPending = pending || Boolean(draft?.pending);
   return <form ref={formRef} className="form-stack" onSubmit={submit} onChange={(event) => {
-    if (!draft || draft.pending || draft.completed) return;
-    const fields = Object.fromEntries([...new FormData(event.currentTarget)].map(([name, value]) => [name, String(value)]));
-    setDraft({ ...draft, fields });
+    if (draft?.pending || draft?.completed) return;
+    setDraft(captureSessionFormDraft(draft, new FormData(event.currentTarget), () => crypto.randomUUID()));
   }}>
     {nextStep ? <input name="nextStep" type="hidden" value={nextStep} /> : null}
     <div inert={isPending || Boolean(draft?.completed)} style={{ display: "contents" }}>{children}</div>

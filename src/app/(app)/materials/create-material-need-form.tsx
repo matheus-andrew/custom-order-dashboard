@@ -3,13 +3,13 @@
 import { useLayoutEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createMaterialNeedAction } from "@/app/(app)/workspace/actions";
-import { useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
+import { captureTemporalInputDraft, useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
 import { materialNeedStatusLabels, materialNeedStatuses } from "@/domain/atelier-production";
 
 export function CreateMaterialNeedForm({ projects }: { projects: { id: string; name: string }[] }) {
   const router = useRouter();
   const refresh = useRefreshSessionResource();
-  const { draft, setDraft, clearDraft } = useSessionDraft("material-need:create");
+  const { draft, setDraft, clearDraft, captureForm } = useSessionDraft("material-need:create");
   const formRef = useRef<HTMLFormElement>(null);
   const restored = useRef(false);
   const submitting = useRef(false);
@@ -60,10 +60,8 @@ export function CreateMaterialNeedForm({ projects }: { projects: { id: string; n
 
   const isPending = pending || Boolean(draft?.pending);
   return <form ref={formRef} className="form-grid" onSubmit={submit} onChange={(event) => {
-    if (!draft || draft.pending || draft.completed) return;
-    const fields = Object.fromEntries([...new FormData(event.currentTarget)].map(([name, value]) => [name, String(value)]));
-    setDraft({ ...draft, fields });
-  }}>
+    captureForm(event.currentTarget);
+  }} onInput={(event) => captureTemporalInputDraft(event, captureForm)}>
     <fieldset disabled={isPending || Boolean(draft?.completed)} className="field-full form-grid" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <label className="field field-full"><span>Proyek</span><select className="input" name="projectId" required>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
       <label className="field"><span>Bahan yang dibutuhkan</span><input className="input" name="name" placeholder="Contoh: lace ivory" required /></label>

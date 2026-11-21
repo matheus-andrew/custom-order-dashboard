@@ -4,12 +4,12 @@ import { useLayoutEffect, useRef, useTransition, type FormEvent, type ReactNode 
 import { useRouter } from "next/navigation";
 import { createPaymentAction } from "@/app/(app)/payments/actions";
 import { createExpenseAction } from "@/app/(app)/expenses/actions";
-import { useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
+import { captureTemporalInputDraft, useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
 
 export function CreateTransactionForm({ children, kind, disabled }: { children: ReactNode; kind: "payments" | "expenses"; disabled: boolean }) {
   const router = useRouter();
   const refresh = useRefreshSessionResource();
-  const { draft, setDraft, clearDraft } = useSessionDraft(`transaction:${kind}:new`);
+  const { draft, setDraft, clearDraft, captureForm } = useSessionDraft(`transaction:${kind}:new`);
   const formRef = useRef<HTMLFormElement>(null);
   const restored = useRef(false);
   const submitting = useRef(false);
@@ -58,10 +58,8 @@ export function CreateTransactionForm({ children, kind, disabled }: { children: 
 
   const isPending = pending || Boolean(draft?.pending);
   return <form ref={formRef} className="card form-grid" onSubmit={submit} onChange={(event) => {
-    if (draft?.pending || draft?.completed) return;
-    const fields = Object.fromEntries([...new FormData(event.currentTarget)].map(([name, value]) => [name, String(value)]));
-    setDraft({ requestId: draft?.requestId ?? crypto.randomUUID(), fields, pending: false, error: draft?.error ?? null });
-  }}>
+    captureForm(event.currentTarget);
+  }} onInput={(event) => captureTemporalInputDraft(event, captureForm)}>
     <div inert={isPending || Boolean(draft?.completed)} style={{ display: "contents" }}>{children}</div>
     {draft?.error ? <p className="status status-warning field-full" role="alert">{draft.error}</p> : null}
     {draft?.completed ? <p className="field-full" role="status">{label} tersimpan saat Anda berpindah halaman.</p> : null}

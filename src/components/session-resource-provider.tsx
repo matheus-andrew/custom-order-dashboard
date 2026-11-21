@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { SessionResources, type ResourceSnapshot, type SessionDraft } from "@/lib/session-resources";
 import { broadcastSessionChange } from "@/lib/session-broadcast";
+import { captureSessionFormDraft } from "@/lib/session-form-draft";
 
 const Context = createContext<SessionResources | null>(null);
 const BusinessRoleContext = createContext<"owner" | "staff">("staff");
@@ -24,6 +25,17 @@ export function SessionResourceProvider({ scope, role, children }: { scope: stri
 }
 
 export function useBusinessRole() { return useContext(BusinessRoleContext); }
+
+const temporalInputTypes = new Set(["date", "time", "datetime-local"]);
+
+export function captureTemporalInputDraft(
+  event: FormEvent<HTMLFormElement>,
+  captureForm: (form: HTMLFormElement) => unknown,
+) {
+  if (event.target instanceof HTMLInputElement && temporalInputTypes.has(event.target.type)) {
+    captureForm(event.currentTarget);
+  }
+}
 
 export function useSessionResource<T>(key: string, enabled = true) {
   const store = useContext(Context);
@@ -54,9 +66,28 @@ export function useSessionDraft<Data = unknown>(key: string) {
   const subscribe = useCallback((listener: () => void) => store.subscribe(`draft:${key}`, listener), [key, store]);
   const snapshot = useCallback(() => store.draft<Data>(key), [key, store]);
   const draft = useSyncExternalStore(subscribe, snapshot, () => null);
-  const setDraft = useCallback((value: SessionDraft<Data>) => store.setDraft(key, value), [key, store]);
-  const clearDraft = useCallback(() => store.clearDraft(key), [key, store]);
-  return { draft, setDraft, clearDraft };
+  const currentDraft = useRef(draft);
+  useLayoutEffect(() => { currentDraft.current = draft; }, [draft]);
+  const setDraft = useCallback((value: SessionDraft<Data>) => {
+    currentDraft.current = value;
+    store.setDraft(key, value);
+  }, [key, store]);
+  const clearDraft = useCallback(() => {
+    currentDraft.current = null;
+    store.clearDraft(key);
+  }, [key, store]);
+  const captureForm = useCallback((form: HTMLFormElement, addFields?: (draft: SessionDraft<Data>) => Record<string, string>) => {
+    const existing = currentDraft.current;
+    if (existing?.pending || existing?.completed) return existing;
+    const captured = captureSessionFormDraft(existing, new FormData(form), () => crypto.randomUUID());
+    const nextDraft = addFields
+      ? { ...captured, fields: { ...captured.fields, ...addFields(captured) } }
+      : captured;
+    currentDraft.current = nextDraft;
+    store.setDraft(key, nextDraft);
+    return nextDraft;
+  }, [key, store]);
+  return { draft, setDraft, clearDraft, captureForm };
 }
 
 export function useEndSession() {

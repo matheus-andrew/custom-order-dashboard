@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { updateCalendarTaskDetailsAction } from "@/app/(app)/workspace/actions";
-import { useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
+import { captureTemporalInputDraft, useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
 
 type CurrentTask = {
   title: string;
@@ -40,7 +40,7 @@ export function VersionedTaskForm({ children, projectId, taskId, updatedAt }: {
 }) {
   const router = useRouter();
   const refresh = useRefreshSessionResource();
-  const { draft, setDraft, clearDraft } = useSessionDraft<TaskDraftData>(`project-task:${taskId}`);
+  const { draft, setDraft, clearDraft, captureForm } = useSessionDraft<TaskDraftData>(`project-task:${taskId}`);
   const formRef = useRef<HTMLFormElement>(null);
   const restored = useRef(false);
   const [version, setVersion] = useState(draft?.fields.updatedAt ?? updatedAt);
@@ -127,14 +127,13 @@ export function VersionedTaskForm({ children, projectId, taskId, updatedAt }: {
   const current = draft?.data?.current;
   const missing = Boolean(draft?.data?.missing);
   const locked = pending || Boolean(current) || missing || Boolean(draft?.completed);
-  return <form ref={formRef} className="task-row" onSubmit={submit} onChange={event => {
+  function captureFormDraft(form: HTMLFormElement) {
     if (locked) return;
-    const fields = Object.fromEntries([...new FormData(event.currentTarget)].map(([name, value]) => [name, String(value)]));
-    fields.projectId = projectId;
-    fields.taskId = taskId;
-    fields.updatedAt = version;
-    setDraft({ requestId: draft?.requestId ?? crypto.randomUUID(), fields, pending: false, error: null });
-  }}>
+    captureForm(form, () => ({ projectId, taskId, updatedAt: version }));
+  }
+  return <form ref={formRef} className="task-row" onSubmit={submit} onChange={event => {
+    captureFormDraft(event.currentTarget);
+  }} onInput={event => captureTemporalInputDraft(event, captureFormDraft)}>
     <input name="projectId" type="hidden" value={projectId} />
     <input name="taskId" type="hidden" value={taskId} />
     <input name="updatedAt" type="hidden" value={version} />

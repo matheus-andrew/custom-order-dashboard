@@ -3,13 +3,12 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { CalendarEvent, CalendarSaveResult } from "@/domain/calendar";
-import { useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
-import { captureProjectAgendaDraft } from "@/lib/project-agenda-draft";
+import { captureTemporalInputDraft, useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
 
 export function CreateProjectAgendaForm({ onCreated, projectId, children }: { onCreated?: (event: CalendarEvent) => void; projectId: string; children: ReactNode }) {
   const router = useRouter();
   const refresh = useRefreshSessionResource();
-  const { draft, setDraft, clearDraft } = useSessionDraft(`project-agenda:${projectId}`);
+  const { draft, setDraft, clearDraft, captureForm } = useSessionDraft(`project-agenda:${projectId}`);
   const formRef = useRef<HTMLFormElement>(null);
   const restored = useRef(false);
   const submitting = useRef(false);
@@ -28,7 +27,7 @@ export function CreateProjectAgendaForm({ onCreated, projectId, children }: { on
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current || draft?.pending) return;
+    if (submitting.current || draft?.pending || draft?.completed) return;
     submitting.current = true;
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -72,9 +71,8 @@ export function CreateProjectAgendaForm({ onCreated, projectId, children }: { on
   const isPending = saving || Boolean(draft?.pending);
   const error = draft?.error;
   return <form ref={formRef} className="form-stack" onSubmit={submit} onChange={(event) => {
-    if (draft?.pending || draft?.completed) return;
-    setDraft(captureProjectAgendaDraft(draft, new FormData(event.currentTarget), () => crypto.randomUUID()));
-  }}>
+    captureForm(event.currentTarget);
+  }} onInput={(event) => captureTemporalInputDraft(event, captureForm)}>
     <input name="projectId" type="hidden" value={projectId} />
     <div inert={isPending || Boolean(draft?.completed)} style={{ display: "contents" }}>{children}</div>
     {error ? <p className="muted" role="alert">{error}</p> : null}

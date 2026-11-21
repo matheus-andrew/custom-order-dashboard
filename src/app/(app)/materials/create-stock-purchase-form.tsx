@@ -3,12 +3,12 @@
 import { useLayoutEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { createStockPurchaseOnceAction } from "./actions";
-import { useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
+import { captureTemporalInputDraft, useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
 
 export function CreateStockPurchaseForm({ children, draftKey, dialog }: { children: ReactNode; draftKey: string; dialog: boolean }) {
   const router = useRouter();
   const refresh = useRefreshSessionResource();
-  const { draft, setDraft, clearDraft } = useSessionDraft(`stock-purchase:${draftKey}`);
+  const { draft, setDraft, clearDraft, captureForm } = useSessionDraft(`stock-purchase:${draftKey}`);
   const formRef = useRef<HTMLFormElement>(null);
   const restored = useRef(false);
   const submitting = useRef(false);
@@ -59,10 +59,8 @@ export function CreateStockPurchaseForm({ children, draftKey, dialog }: { childr
 
   const isPending = pending || Boolean(draft?.pending);
   return <form ref={formRef} className="form-stack" onSubmit={submit} onChange={(event) => {
-    if (!draft || draft.pending || draft.completed) return;
-    const fields = Object.fromEntries([...new FormData(event.currentTarget)].map(([name, value]) => [name, String(value)]));
-    setDraft({ ...draft, fields });
-  }}>
+    captureForm(event.currentTarget);
+  }} onInput={(event) => captureTemporalInputDraft(event, captureForm)}>
     <div inert={isPending || Boolean(draft?.completed)} style={{ display: "contents" }}>{children}</div>
     {draft?.error ? <p className="status status-danger" role="alert">{draft.error}</p> : null}
     {draft?.completed ? <p role="status">Pembelian tersimpan saat Anda berpindah halaman.</p> : null}

@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { updateProjectAction } from "@/app/(app)/projects/actions";
-import { useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
+import { captureTemporalInputDraft, useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
 type UpdateProjectDraftData = {
   existingProjectId?: string;
   latestProject?: { version: string; name: string; status: string; quotedAmount: number; estimatedCostAmount: number };
@@ -15,7 +15,7 @@ const controlledFields = new Set(["projectId", "version", "costingVersion", "est
 export function UpdateProjectForm({ projectId, initialVersion, initialCostingVersion, children }: { projectId: string; initialVersion: string; initialCostingVersion: string; children: ReactNode }) {
   const router = useRouter();
   const refreshResource = useRefreshSessionResource();
-  const { draft, setDraft, clearDraft } = useSessionDraft<UpdateProjectDraftData>(`project:update:${projectId}`);
+  const { draft, setDraft, clearDraft, captureForm } = useSessionDraft<UpdateProjectDraftData>(`project:update:${projectId}`);
   const formRef = useRef<HTMLFormElement>(null);
   const restored = useRef(false);
   const submitting = useRef(false);
@@ -70,6 +70,10 @@ export function UpdateProjectForm({ projectId, initialVersion, initialCostingVer
   const isPending = pending || Boolean(draft?.pending);
   const hasLatestCosting = Boolean(draft?.data && Object.prototype.hasOwnProperty.call(draft.data, "latestCosting"));
   const locked = isPending || Boolean(draft?.uncertain) || Boolean(draft?.data?.latestProject) || hasLatestCosting || Boolean(draft?.completed);
+  function captureFormDraft(form: HTMLFormElement) {
+    if (locked) return;
+    captureForm(form, () => ({ projectId, version, costingVersion }));
+  }
   function useLatestVersion() {
     if (!draft || (!draft.data?.latestProject && !hasLatestCosting)) return;
     const latest = draft.data?.latestProject;
@@ -81,13 +85,8 @@ export function UpdateProjectForm({ projectId, initialVersion, initialCostingVer
   }
 
   return <form ref={formRef} className="card form-grid" onSubmit={submit} onChange={event => {
-    if (locked) return;
-    const fields = Object.fromEntries([...new FormData(event.currentTarget)].map(([name, value]) => [name, String(value)]));
-    fields.projectId = projectId;
-    fields.version = version;
-    fields.costingVersion = costingVersion;
-    setDraft({ requestId: draft?.requestId ?? crypto.randomUUID(), fields, pending: false, error: null });
-  }}>
+    captureFormDraft(event.currentTarget);
+  }} onInput={event => captureTemporalInputDraft(event, captureFormDraft)}>
     <input name="projectId" type="hidden" value={projectId} readOnly />
     <input name="version" type="hidden" value={version} readOnly />
     <input name="costingVersion" type="hidden" value={costingVersion} readOnly />
