@@ -61,3 +61,7 @@ Mode default read-only juga dijalankan terhadap branch `ledger-migration-staging
 ### 2026-11-22 — Explicit SSL verification
 
 Preflight runner kini mengatur `sslmode=verify-full` sebelum membuat koneksi PostgreSQL. Perubahan ini menutup warning deprecation dari mode default Neon CLI tanpa melemahkan validasi host atau guard read-only. Syntax check, targeted ESLint, suite 39 file / 144 tes, lint, typecheck, build, Standards/Spec review, dan preflight read-only staging lulus. Tidak ada DDL atau perubahan database.
+
+### Klarifikasi verifikasi formulir (2026-11-22)
+
+Catatan Final review di atas dibuat sebelum follow-up ticket 03. Alur pembelian dengan request ID sudah berhasil diverifikasi pada branch disposable di 1440 × 900 dan 390 × 844. Bukti UI tersebut tidak menggantikan bukti migrasi runner karena registry branch masih tidak konsisten; preflight bersih staging lulus, tetapi `--apply` tetap menunggu persetujuan target.
