@@ -42,7 +42,7 @@ function fixture() {
       },
       insert: async (row: Row) => {
         if (rows[table].some((item) => item.id === row.id)) return { data: null, error: { message: "duplicate" } };
-        rows[table].push({ ...row, updated_at: `revision-${++revision}` });
+        rows[table].push({ ...(table === "project_quality_checks" ? { status: "pending" } : {}), ...row, updated_at: `revision-${++revision}` });
         return { data: null, error: null };
       },
     };
@@ -97,8 +97,9 @@ describe("quality checks", () => {
   });
   it("safely retries the same check and rejects a changed draft", async () => {
     const draft = makeForm({ projectId, requestId: decisionId, title: "Check seams", notes: "test" });
-    expect(await createProjectQualityCheckAction(draft)).toMatchObject({ ok: true });
-    expect(await createProjectQualityCheckAction(draft)).toMatchObject({ ok: true });
+    const firstSave = await createProjectQualityCheckAction(draft);
+    expect(firstSave).toMatchObject({ ok: true, qualityCheck: { id: decisionId, title: "Check seams", notes: "test", sort_order: 1, status: "pending", updated_at: "revision-1" } });
+    expect(await createProjectQualityCheckAction(draft)).toEqual(firstSave);
     draft.set("title", "Different check");
     expect(await createProjectQualityCheckAction(draft)).toMatchObject({ ok: false });
     expect(data.rows.project_quality_checks).toHaveLength(1);

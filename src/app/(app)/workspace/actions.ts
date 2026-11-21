@@ -9,6 +9,7 @@ import {
   mapAtelierTaskStatus,
   materialNeedStatuses,
   projectQualityStatuses,
+  type ProjectQualityCheckSnapshot,
   toCalendarDateKey,
 } from "@/domain/atelier-production";
 import { timelineEntryTypes } from "@/domain/atelier-workflow";
@@ -173,6 +174,7 @@ type SavedScheduleRow = {
   scheduled_time?: string | null;
   entry_type?: string;
   notes?: string | null;
+  updated_at?: string;
   atelier_status?: string | null;
   work_category?: string | null;
   work_subline?: string | null;
@@ -405,7 +407,7 @@ async function persistCalendarAgenda(formData: FormData, id: string, { business,
   });
   const { data: project } = await ledger.from("projects").select("atelier_status").eq("business_id", business.id).eq("id", payload.projectId).maybeSingle<{ atelier_status: string | null }>();
   if (!project) return { error: "Proyek tidak ditemukan." };
-  const columns = "id, project_id, title, assigned_role, is_tentative, scheduled_at, scheduled_time, entry_type, notes, status";
+  const columns = "id, project_id, title, assigned_role, is_tentative, scheduled_at, scheduled_time, entry_type, notes, status, updated_at";
   const inserted = await ledger.from("project_timeline_entries").insert({
     id,
     assigned_role: payload.assignedRole || null,
@@ -422,7 +424,7 @@ async function persistCalendarAgenda(formData: FormData, id: string, { business,
   }).select(columns).single<SavedScheduleRow>();
   const saved = inserted.data ?? (await ledger.from("project_timeline_entries").select(columns)
     .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", id).maybeSingle<SavedScheduleRow>()).data;
-  if (!saved?.scheduled_at) return { error: "Agenda gagal disimpan. Silakan coba lagi." };
+  if (!saved?.scheduled_at || !saved.updated_at) return { error: "Agenda gagal disimpan. Silakan coba lagi." };
   if (!inserted.data && (
     saved.title !== payload.title || saved.assigned_role !== (payload.assignedRole || null) ||
     saved.is_tentative !== payload.isTentative || saved.entry_type !== payload.entryType || saved.status !== "scheduled" ||
@@ -433,13 +435,18 @@ async function persistCalendarAgenda(formData: FormData, id: string, { business,
   revalidatePath(`/projects/${payload.projectId}`);
   return { events: [{
     date: toCalendarDateKey(saved.scheduled_at),
+    agendaStatus: "scheduled",
+    entryType: payload.entryType,
     id: saved.id,
+    notes: saved.notes ?? null,
     projectId: saved.project_id,
     role: saved.assigned_role,
     status: project.atelier_status ?? "Planning",
     tentative: saved.is_tentative,
     time: saved.scheduled_time ?? null,
+    timezone: "Asia/Jakarta",
     title: saved.title,
+    updatedAt: saved.updated_at,
   }] };
 }
 
@@ -631,14 +638,15 @@ export async function createProjectQualityCheckAction(formData: FormData) {
     project_id: payload.projectId,
     title: payload.title,
   };
-  const { error } = await ledger.from("project_quality_checks").insert({ ...record, sort_order: Number(existing?.[0]?.sort_order ?? 0) + 1 });
-  if (error) {
-    const saved = await ledger.from("project_quality_checks").select("id, business_id, project_id, title, notes")
-      .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", requestId.data).maybeSingle<typeof record>();
-    if (!saved.data || Object.entries(record).some(([key, value]) => saved.data?.[key as keyof typeof record] !== value)) return { ok: false, error: "Pemeriksaan belum dapat dipastikan tersimpan. Periksa koneksi dan coba lagi tanpa mengubah isian." };
+  await ledger.from("project_quality_checks").insert({ ...record, sort_order: Number(existing?.[0]?.sort_order ?? 0) + 1 });
+  const saved = await ledger.from("project_quality_checks").select("id, title, notes, sort_order, status, updated_at")
+    .eq("business_id", business.id).eq("project_id", payload.projectId).eq("id", requestId.data)
+    .maybeSingle<ProjectQualityCheckSnapshot>();
+  if (saved.error || !saved.data || Object.entries(record).some(([key, value]) => saved.data?.[key as keyof ProjectQualityCheckSnapshot] !== value)) {
+    return { ok: false, error: "Pemeriksaan belum dapat dipastikan tersimpan. Periksa koneksi dan coba lagi tanpa mengubah isian." };
   }
   revalidatePath(`/projects/${payload.projectId}`);
-  return { ok: true };
+  return { ok: true, qualityCheck: saved.data };
 }
 
 export async function updateProjectQualityCheckAction(formData: FormData) {

@@ -50,7 +50,12 @@ export function UpdateProjectForm({ projectId, initialVersion, initialCostingVer
         if (!result.ok) {
           const latestProject = "latestProject" in result ? result.latestProject : undefined;
           const latestCosting = "latestCosting" in result ? result.latestCosting : undefined;
-          setDraft({ requestId, fields, pending: false, error: result.error, uncertain: "uncertain" in result ? result.uncertain : false, data: latestProject || latestCosting !== undefined ? { latestProject, latestCosting } : undefined });
+          const data = latestProject
+            ? { latestProject, ...("latestCosting" in result ? { latestCosting } : {}) }
+            : "latestCosting" in result
+              ? { latestCosting }
+              : undefined;
+          setDraft({ requestId, fields, pending: false, error: result.error, uncertain: "uncertain" in result ? result.uncertain : false, data });
           return;
         }
         void refreshResource("/api/projects");

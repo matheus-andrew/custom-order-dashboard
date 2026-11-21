@@ -719,6 +719,25 @@ textarea {
   font-size: 15px;
 }
 
+.quality-check-row > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.quality-check-row > div:last-child {
+  flex: 0 1 320px;
+  min-width: 240px;
+}
+
+.quality-check-row .inline-form {
+  flex-wrap: nowrap;
+}
+
+.quality-check-row .inline-form .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .status {
   border-radius: 8px;
   font-size: 12px;
@@ -735,6 +754,11 @@ textarea {
 .status-warning {
   background: var(--product-warning-bg);
   color: var(--product-warning);
+}
+
+.status.field-full {
+  max-width: 100%;
+  white-space: normal;
 }
 
 .status-danger {
@@ -1288,12 +1312,12 @@ textarea {
 }
 
 .task-row {
-  align-items: center;
+  align-items: stretch;
   border: 1px solid var(--product-line);
   border-radius: 8px;
   display: flex;
+  flex-direction: column;
   gap: 12px;
-  justify-content: space-between;
   padding: 12px;
 }
 
@@ -1400,6 +1424,22 @@ textarea {
 .project-tracker-mobile-label { display: none; }
 
 @media (max-width: 760px) {
+  .quality-check-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .quality-check-row > div:last-child {
+    flex-basis: auto;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .quality-check-row .inline-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
   .project-tracker-table,
   .project-tracker-table tbody {
     display: block;

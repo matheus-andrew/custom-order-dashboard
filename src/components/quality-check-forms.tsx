@@ -1,38 +1,43 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createProjectQualityCheckAction, updateProjectQualityCheckAction } from "@/app/(app)/workspace/actions";
 import { useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
-import { projectQualityStatusLabels, projectQualityStatuses, type ProjectQualityStatus } from "@/domain/atelier-production";
+import { projectQualityStatusLabels, projectQualityStatuses, type ProjectQualityCheckSnapshot, type ProjectQualityStatus } from "@/domain/atelier-production";
 
-export function QualityCheckStatusForm({ projectId, checkId, title, status, updatedAt }: { projectId: string; checkId: string; title: string; status: ProjectQualityStatus; updatedAt: string }) {
+export function QualityCheckStatusForm({ onSaved, projectId, checkId, title, status, updatedAt }: { onSaved?: (status: ProjectQualityStatus, updatedAt: string) => void; projectId: string; checkId: string; title: string; status: ProjectQualityStatus; updatedAt: string }) {
   const router = useRouter();
   const refresh = useRefreshSessionResource();
   const [value, setValue] = useState(status);
   const [version, setVersion] = useState(updatedAt);
   const [message, setMessage] = useState("");
   const [conflict, setConflict] = useState<{ updatedAt?: string; status?: string } | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current || conflict) return;
     submitting.current = true;
     const data = new FormData(event.currentTarget); setMessage("");
-    startTransition(async () => {
+    setSaving(true);
+    void (async () => {
       try {
         const result = await updateProjectQualityCheckAction(data);
         if (!result.ok) {
           setConflict(result.conflict ? { updatedAt: result.updatedAt, status: result.currentStatus } : null);
           setMessage(result.error ?? "Pemeriksaan belum tersimpan."); return;
         }
-        if (result.updatedAt) setVersion(result.updatedAt);
+        if (result.updatedAt) {
+          setVersion(result.updatedAt);
+          onSaved?.(value, result.updatedAt);
+        }
         setMessage("Tersimpan."); void refresh("/api/projects"); router.refresh();
       } catch { setMessage("Penyimpanan belum dapat dipastikan. Periksa koneksi dan coba lagi."); }
-      finally { submitting.current = false; }
-    });
+      finally { submitting.current = false; setSaving(false); }
+    })();
   }
+  const pending = saving;
   return <div><form className="inline-form" onSubmit={submit}>
     <input name="projectId" type="hidden" value={projectId} /><input name="qualityCheckId" type="hidden" value={checkId} /><input name="updatedAt" type="hidden" value={version} />
     <select aria-label={`Status ${title}`} className="input" disabled={pending} name="status" value={value} onChange={event => setValue(event.target.value as ProjectQualityStatus)}>{projectQualityStatuses.map(item => <option key={item} value={item}>{projectQualityStatusLabels[item]}</option>)}</select>
@@ -44,12 +49,12 @@ export function QualityCheckStatusForm({ projectId, checkId, title, status, upda
   </div>;
 }
 
-export function CreateQualityCheckForm({ projectId }: { projectId: string }) {
+export function CreateQualityCheckForm({ onCreated, projectId }: { onCreated?: (check: ProjectQualityCheckSnapshot) => void; projectId: string }) {
   const router = useRouter();
   const refresh = useRefreshSessionResource();
   const { draft, setDraft, clearDraft } = useSessionDraft(`quality-check:${projectId}`);
   const ref = useRef<HTMLFormElement>(null); const restored = useRef(false); const submitting = useRef(false);
-  const [pending, startTransition] = useTransition();
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   useLayoutEffect(() => {
     if (restored.current || !draft || !ref.current) return;
@@ -67,18 +72,19 @@ export function CreateQualityCheckForm({ projectId }: { projectId: string }) {
     const requestId = draft?.requestId ?? crypto.randomUUID();
     const fields = Object.fromEntries([...data].map(([name, value]) => [name, String(value)]));
     data.set("requestId", requestId); setDraft({ requestId, fields, pending: true, error: null }); setMessage("");
-    startTransition(async () => {
+    setSaving(true);
+    void (async () => {
       try {
         const result = await createProjectQualityCheckAction(data);
         if (!result.ok) { setDraft({ requestId, fields, pending: false, error: result.error ?? "Pemeriksaan belum tersimpan." }); return; }
         void refresh("/api/projects");
-        if (form.isConnected) { clearDraft(); form.reset(); setMessage("Pemeriksaan tersimpan."); router.refresh(); }
+        if (form.isConnected) { if (result.qualityCheck) onCreated?.(result.qualityCheck); clearDraft(); form.reset(); setMessage("Pemeriksaan tersimpan."); router.refresh(); }
         else setDraft({ requestId, fields, pending: false, error: null, completed: true });
       } catch { setDraft({ requestId, fields, pending: false, error: "Pemeriksaan belum dapat dipastikan tersimpan. Coba lagi tanpa mengubah isian." }); }
-      finally { submitting.current = false; }
-    });
+      finally { submitting.current = false; setSaving(false); }
+    })();
   }
-  const isPending = pending || Boolean(draft?.pending);
+  const isPending = saving || Boolean(draft?.pending);
   return <div><form ref={ref} className="inline-form" onSubmit={submit} onChange={event => {
     if (draft?.pending || draft?.completed) return;
     const fields = Object.fromEntries([...new FormData(event.currentTarget)].map(([name, value]) => [name, String(value)]));

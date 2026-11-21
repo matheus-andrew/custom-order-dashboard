@@ -1,12 +1,19 @@
+import type { TimelineEntryStatus, TimelineEntryType } from "@/domain/atelier-workflow";
+
 export type CalendarEvent = {
+  agendaStatus?: TimelineEntryStatus;
   date: string;
+  entryType?: TimelineEntryType;
   id: string;
+  notes?: string | null;
   projectId: string;
   role: string | null;
   status: string;
   tentative: boolean;
   time: string | null;
+  timezone?: string;
   title: string;
+  updatedAt?: string;
 };
 
 export type CalendarFilters = { project?: string; role?: string; status?: string };

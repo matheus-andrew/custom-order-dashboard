@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { updateTimelineEntryStatusAction } from "@/app/(app)/atelier/actions";
 import { timelineEntryStatusLabels, timelineEntryStatuses, type TimelineEntryStatus } from "@/domain/atelier-workflow";
@@ -17,7 +17,7 @@ export function VersionedAgendaStatusForm({ entryId, projectId, status, updatedA
   const [value, setValue] = useState(status);
   const [message, setMessage] = useState("");
   const [conflict, setConflict] = useState<{ updatedAt?: string; current?: CurrentAgenda } | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -26,7 +26,8 @@ export function VersionedAgendaStatusForm({ entryId, projectId, status, updatedA
     submitting.current = true;
     const data = new FormData(event.currentTarget);
     setMessage("");
-    startTransition(async () => {
+    setSaving(true);
+    void (async () => {
       try {
         const result = await updateTimelineEntryStatusAction(data);
         if (!result.ok) {
@@ -40,10 +41,14 @@ export function VersionedAgendaStatusForm({ entryId, projectId, status, updatedA
         router.refresh();
       } catch {
         setMessage("Agenda belum dapat dipastikan tersimpan. Periksa koneksi dan coba lagi.");
-      } finally { submitting.current = false; }
-    });
+      } finally {
+        submitting.current = false;
+        setSaving(false);
+      }
+    })();
   }
 
+  const pending = saving;
   const current = conflict?.current;
   return <form className="inline-form" onSubmit={submit}>
     <input name="projectId" type="hidden" value={projectId} />

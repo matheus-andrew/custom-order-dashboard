@@ -71,6 +71,14 @@ export const materialNeedStatuses = [
 
 export const projectQualityStatuses = ["pending", "passed", "failed", "waived"] as const;
 export type ProjectQualityStatus = (typeof projectQualityStatuses)[number];
+export type ProjectQualityCheckSnapshot = {
+  id: string;
+  notes: string | null;
+  sort_order: number;
+  status: ProjectQualityStatus;
+  title: string;
+  updated_at: string;
+};
 export const projectQualityStatusLabels: Record<ProjectQualityStatus, string> = {
   failed: "Perlu diperbaiki",
   passed: "Lulus pemeriksaan",

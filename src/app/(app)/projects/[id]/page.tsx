@@ -5,8 +5,7 @@ import { DecisionStatusForm } from "@/components/decision-status-form";
 import { VersionedProjectForm } from "@/components/versioned-project-form";
 import { VersionedCostingForm } from "@/components/versioned-costing-form";
 import { VersionedTaskForm } from "@/components/versioned-task-form";
-import { CreateProjectAgendaForm } from "@/components/create-project-agenda-form";
-import { VersionedAgendaStatusForm } from "@/components/versioned-agenda-status-form";
+import { ProjectAgendaSection } from "@/components/project-agenda-section";
 import Link from "@/components/app-link";
 import { notFound } from "next/navigation";
 import {
@@ -17,15 +16,13 @@ import {
 } from "@/app/(app)/costing/actions";
 import { createDefaultProjectTasksAction } from "@/app/(app)/atelier/actions";
 import { updateAtelierProjectDetailsAction, updateAtelierProjectStatusAction } from "@/app/(app)/workspace/actions";
-import { CreateQualityCheckForm, QualityCheckStatusForm } from "@/components/quality-check-forms";
+import { ProjectQualityCheckSection } from "@/components/project-quality-check-section";
 import { MaterialNeedStatusForm } from "@/components/material-need-status-form";
 import { MoneyInput } from "@/components/money-input";
 import { PendingSubmitButton } from "@/components/pending-submit-button";
 import { ProjectCostingErrorDialog } from "@/components/project-costing-error-dialog";
 import {
   calculateChecklistProgress,
-  timelineEntryTypeLabels,
-  timelineEntryTypes,
   type ProjectTaskStatus,
   type TimelineEntryStatus,
   type TimelineEntryType,
@@ -891,85 +888,9 @@ export default async function ProjectDetailPage({
         </article>
       </section>
 
-      <section className="card">
-        <div className="section-heading"><div><p className="page-kicker">Finalisasi produksi</p><h2>Checklist kualitas</h2><p className="muted">{qualityCheckRows.filter((check) => check.status === "passed").length} dari {qualityCheckRows.length} pemeriksaan lulus</p></div></div>
-        {qualityCheckRows.length ? <div className="list">{qualityCheckRows.map((check) => <div className="row" key={check.id}><div><strong>{check.title}</strong>{check.notes ? <p className="muted">{check.notes}</p> : null}</div><QualityCheckStatusForm projectId={project.id} checkId={check.id} title={check.title} status={check.status} updatedAt={check.updated_at} /></div>)}</div> : <p className="muted">Belum ada pemeriksaan kualitas.</p>}
-        <CreateQualityCheckForm projectId={project.id} />
-      </section>
+      <ProjectQualityCheckSection initialEntries={qualityCheckRows} projectId={project.id} />
 
-      <section className="content-grid">
-        <article className="card">
-          <div className="section-heading">
-            <h2>Fitting dan revisi</h2>
-            <span className="status status-info">
-              {timelineRows.length} agenda
-            </span>
-          </div>
-          {timelineRows.length > 0 ? (
-            <div className="list">
-              {timelineRows.map((entry) => (
-                <div className="row" key={entry.id}>
-                  <div>
-                    <strong>{entry.title || timelineEntryTypeLabels[entry.entry_type]}</strong>
-                    <p className="muted">
-                      {entry.scheduled_at
-                        ? `${new Date(`${entry.scheduled_at}T00:00:00`).toLocaleDateString("id-ID")}${entry.scheduled_time ? ` · ${entry.scheduled_time.slice(0, 5)} WIB` : ""}`
-                        : "Tanggal belum diisi"}
-                      {entry.assigned_role ? ` · ${entry.assigned_role}` : ""}
-                      {entry.is_tentative ? " · Tentatif" : ""}
-                      {entry.completed_at
-                        ? ` - selesai ${new Date(entry.completed_at).toLocaleDateString(
-                            "id-ID",
-                          )}`
-                        : ""}
-                    </p>
-                    {entry.notes ? <p className="muted">{entry.notes}</p> : null}
-                  </div>
-                  <VersionedAgendaStatusForm entryId={entry.id} projectId={project.id} status={entry.status} updatedAt={entry.updated_at} title={entry.title || timelineEntryTypeLabels[entry.entry_type]} />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="muted">
-              Belum ada agenda fitting, revisi, approval, atau delivery.
-            </p>
-          )}
-        </article>
-
-        <article className="card">
-          <h2>Tambah agenda</h2>
-          <CreateProjectAgendaForm projectId={project.id}>
-            <div className="field">
-              <label htmlFor="entryType">Tipe agenda</label>
-              <select className="select" id="entryType" name="entryType" required>
-                {timelineEntryTypes.map((entryType) => (
-                  <option key={entryType} value={entryType}>
-                    {timelineEntryTypeLabels[entryType]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field"><label htmlFor="agendaTitle">Judul</label><input className="input" id="agendaTitle" name="title" placeholder="Contoh: fitting pertama" required /></div>
-            <div className="field">
-              <label htmlFor="scheduledAt">Tanggal</label>
-              <input
-                className="input"
-                id="scheduledAt"
-                name="scheduledAt"
-                required
-                type="date"
-              />
-            </div>
-            <div className="field"><label htmlFor="scheduledTime">Jam WIB</label><input className="input" id="scheduledTime" name="scheduledTime" type="time" /></div>
-            <div className="field"><label htmlFor="agendaAssignedRole">PIC / peran</label><PicSelect roles={picOptions} id="agendaAssignedRole" /></div>
-            <div className="field">
-              <label htmlFor="timelineNotes">Catatan</label>
-              <textarea className="textarea" id="timelineNotes" name="notes" />
-            </div>
-            <label className="checkbox-field"><input name="isTentative" type="checkbox" /><span>Tandai sebagai tentative</span></label>
-          </CreateProjectAgendaForm>
-        </article>
-      </section>
+      <ProjectAgendaSection initialEntries={timelineRows} projectId={project.id} roles={picOptions} />
 
       <section className="card">
         <div className="section-heading">
@@ -996,7 +917,7 @@ export default async function ProjectDetailPage({
                 projectId={project.id}
                 taskId={task.id}
                 updatedAt={task.updated_at}
-                key={task.id}
+                key={`${task.id}:${task.updated_at}`}
               >
                 <div>
                   <p className="muted">Pekerjaan {task.sort_order}{task.completed_at ? ` · selesai ${new Date(task.completed_at).toLocaleDateString("id-ID")}` : ""}{task.is_tentative ? " · Tentatif" : ""}</p>
