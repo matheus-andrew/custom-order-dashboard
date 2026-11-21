@@ -65,3 +65,7 @@ Preflight runner kini mengatur `sslmode=verify-full` sebelum membuat koneksi Pos
 ### Klarifikasi verifikasi formulir (2026-11-22)
 
 Catatan Final review di atas dibuat sebelum follow-up ticket 03. Alur pembelian dengan request ID sudah berhasil diverifikasi pada branch disposable di 1440 × 900 dan 390 × 844. Bukti UI tersebut tidak menggantikan bukti migrasi runner karena registry branch masih tidak konsisten; preflight bersih staging lulus, tetapi `--apply` tetap menunggu persetujuan target.
+
+### 2026-11-22 — Registry staging branch
+
+Query `READ ONLY` pada `ledger-migration-staging` menemukan 11 migrasi tercatat. Migrasi account deletion sudah ada; migrasi idempotensi pembelian stok belum ada. Bersama preflight yang lulus, ini menunjukkan runner terarah dapat menjaga scope stok pada branch tersebut tanpa menjalankan runner umum. Tidak ada DDL atau perubahan registry; branch dan aksi `--apply` tetap perlu persetujuan eksplisit.
