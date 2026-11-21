@@ -4,6 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useSyncExternalStore, useTransiti
 import { useRouter } from "next/navigation";
 import { createBusinessOnceAction } from "@/app/onboarding/actions";
 import { PendingSubmitButton } from "@/components/pending-submit-button";
+import AppLink from "@/components/app-link";
 import { broadcastSessionChange } from "@/lib/session-broadcast";
 
 type BusinessDraft = {
@@ -126,7 +127,7 @@ export function BusinessCreationForm({ scope, children }: { scope: string; child
         {children}
       </fieldset>
       {draft?.error ? <p className="status status-danger" role="alert">{draft.error}</p> : null}
-      {draft?.completed ? <p className="status status-info" role="status">Bisnis tersimpan saat Anda berpindah halaman. <a href="/calendar">Buka kalender</a></p> : null}
+      {draft?.completed ? <p className="status status-info" role="status">Bisnis tersimpan saat Anda berpindah halaman. <AppLink href="/calendar">Buka kalender</AppLink></p> : null}
       <div className="form-actions">
         {draft?.conflict ? <button className="button-secondary" type="button" onClick={() => { clearDraft(key); router.refresh(); }}>Muat onboarding terbaru</button>
           : draft?.uncertain ? <button className="button" type="button" disabled={isPending} onClick={() => formRef.current?.requestSubmit()}>{isPending ? "Membuat bisnis…" : "Coba simpan ulang"}</button>

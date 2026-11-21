@@ -24,3 +24,5 @@ Rute `/`, `/signin`, `/signup`, `/reset-password`, `/check-email` dengan alamat 
 ## Pemeriksaan terisolasi lanjutan (2026-11-22)
 
 Server lokal port 3003 memakai `LEDGER_DATABASE_URL` process-only ke branch disposable melalui role runtime terbatas. `/` dan `/signin` kembali ter-render pada 1440 × 900 dan 390 × 844; lebar dokumen sama dengan viewport dan tidak ada overlay pending. Tab browser dalam keadaan signed out, jadi submit auth dan retry onboarding tidak diuji. Tidak ada kredensial yang dimasukkan atau penulisan database.
+
+Follow-up 2026-11-22: tautan pada pesan penyelesaian onboarding bisnis kini memakai `AppLink` untuk navigasi client-side ke kalender. Browser saat ini tetap signed out, sehingga state selesai setelah submit bisnis tidak dapat dibuka untuk verifikasi visual.

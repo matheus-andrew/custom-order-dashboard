@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, useTransition, type FormEvent, type 
 import { useRouter } from "next/navigation";
 import { updateProjectAction } from "@/app/(app)/projects/actions";
 import { captureTemporalInputDraft, useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
+import AppLink from "@/components/app-link";
 type UpdateProjectDraftData = {
   existingProjectId?: string;
   latestProject?: { version: string; name: string; status: string; quotedAmount: number; estimatedCostAmount: number };
@@ -99,7 +100,7 @@ export function UpdateProjectForm({ projectId, initialVersion, initialCostingVer
       <p>Quotation terbaru: {draft?.data?.latestCosting ? `rent multiplier ${draft.data.latestCosting.rentMultiplier} · sell multiplier ${draft.data.latestCosting.sellMultiplier} · target margin ${draft.data.latestCosting.targetMarginPercent}% · ${draft.data.latestCosting.notes || "tanpa catatan"}` : "quotation sebelumnya sudah tidak tersedia."}</p>
     </div> : null}
     {(draft?.data?.latestProject || hasLatestCosting) ? <button className="button-secondary field-full" onClick={useLatestVersion} type="button">Muat versi terbaru, pertahankan isian</button> : null}
-    {draft?.completed && draft.data?.existingProjectId ? <p className="field-full" role="status">Perubahan proyek tersimpan saat Anda berpindah halaman. <a href={`/projects/${draft.data.existingProjectId}`}>Buka proyek</a></p> : null}
+    {draft?.completed && draft.data?.existingProjectId ? <p className="field-full" role="status">Perubahan proyek tersimpan saat Anda berpindah halaman. <AppLink href={`/projects/${draft.data.existingProjectId}`}>Buka proyek</AppLink></p> : null}
     <div className="form-actions field-full">
       {draft?.uncertain ? <button className="button" disabled={isPending} type="button" onClick={() => formRef.current?.requestSubmit()}>{isPending ? "Menyimpan…" : "Coba simpan ulang"}</button>
         : <button className="button" disabled={locked} type="submit">{isPending ? "Menyimpan…" : "Simpan Perubahan"}</button>}

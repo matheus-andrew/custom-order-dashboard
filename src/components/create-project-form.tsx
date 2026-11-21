@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { captureTemporalInputDraft, useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
+import AppLink from "@/components/app-link";
 type CreateProjectDraftData = { existingProjectId?: string };
 
 const draftKey = "project:create";
@@ -66,8 +67,8 @@ export function CreateProjectForm({ children }: { children: ReactNode }) {
     <input name="requestId" type="hidden" value={draft?.requestId ?? ""} readOnly />
     <div inert={locked} style={{ display: "contents" }}>{children}</div>
     {draft?.error ? <p className="status status-warning field-full" role="alert">{draft.error}</p> : null}
-    {draft?.completed && draft.data?.existingProjectId ? <p className="field-full" role="status">Proyek tersimpan saat Anda berpindah halaman. <a href={`/projects/${draft.data.existingProjectId}`}>Buka proyek</a></p> : null}
-    {draft?.data?.existingProjectId && !draft.completed ? <p className="field-full" role="alert">{draft.error} <a href={`/projects/${draft.data.existingProjectId}`}>Periksa proyek</a></p> : null}
+    {draft?.completed && draft.data?.existingProjectId ? <p className="field-full" role="status">Proyek tersimpan saat Anda berpindah halaman. <AppLink href={`/projects/${draft.data.existingProjectId}`}>Buka proyek</AppLink></p> : null}
+    {draft?.data?.existingProjectId && !draft.completed ? <p className="field-full" role="alert">{draft.error} <AppLink href={`/projects/${draft.data.existingProjectId}`}>Periksa proyek</AppLink></p> : null}
     <div className="form-actions field-full">
       {draft?.completed ? <button className="button-secondary" type="button" onClick={() => { clearDraft(); router.push("/projects"); }}>Kembali ke proyek</button>
         : draft?.uncertain ? <button className="button" disabled={isPending} type="button" onClick={() => formRef.current?.requestSubmit()}>{isPending ? "Menyimpan…" : "Coba simpan ulang"}</button>

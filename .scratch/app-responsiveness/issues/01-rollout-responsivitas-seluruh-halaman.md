@@ -30,3 +30,7 @@ Kontrol filter yang tersedia di halaman data saat ini berada di Kalender. Dalam 
 ## Follow-up smoke test lintas rute (2026-11-22)
 
 Sebanyak 20 rute publik, onboarding, daftar, dan formulir pembuatan dibuka read-only pada 1440 × 900 dan 390 × 844. Semua rute menampilkan heading, lebar dokumen tidak melebihi lebar konten, tidak muncul overlay penuh, dan browser melaporkan nol warning/error. Tidak ada form yang dikirim. Ini menutup pemeriksaan render dan overflow dasar; tiket 02–08 tetap terbuka untuk skenario mutasi, koneksi lambat, konflik, retry, dan isolasi data, sedangkan rollout migrasi stok tetap berada di tiket 09.
+
+## Follow-up navigasi pemulihan (2026-11-22)
+
+Audit sumber menemukan lima tautan internal di pesan pemulihan proyek, onboarding bisnis, dan profil ukuran yang masih memuat ulang dokumen penuh. Semuanya kini memakai `AppLink` agar navigasi tetap di dalam App Router dan menampilkan indikator lokal. Typecheck, lint terarah, seluruh lint, 39 file / 144 tes, dan production build lulus. Browser read-only pada `/` dan `/signin` di 1440 × 900 serta 390 × 844 menunjukkan lebar dokumen sesuai viewport dan tanpa overlay global. State recovery yang memerlukan autentikasi tetap menunggu sesi QA nonproduction; tidak ada form atau data yang dikirim.

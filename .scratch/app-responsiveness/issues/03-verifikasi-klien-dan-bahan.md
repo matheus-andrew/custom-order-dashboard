@@ -25,3 +25,5 @@ Formulir pembelian stok inline tampil pada branch Neon terisolasi yang memiliki 
 ## Follow-up pembuatan bahan dan pembelian (2026-11-22)
 
 Pada disposable branch yang sama, mode pembelian stok dengan request ID aktif berhasil digunakan. SKU fiktif `Muslin Mobile QA 20261122`, pembelian 2 meter dari `Supplier QA 20261122`, dan satu kebutuhan bahan proyek berhasil disimpan; daftar dan snapshot stok menampilkan nilai hasil server. Draft tanggal pada kebutuhan bahan dan pembelian stok dipulihkan setelah navigasi di mobile. Halaman Materials, termasuk kebutuhan, SKU, stok, dan pembelian, diperiksa pada 1440 × 900 dan 390 × 844; lebar dokumen terukur 1425 px dan 375 px, tanpa overlay global. Pembelian uji ini hanya ada di branch disposable; tidak ada pembelian stok production.
+
+Follow-up 2026-11-22: tautan internal dari notifikasi penyimpanan profil ukuran sekarang memakai `AppLink`. Typecheck, lint, suite 144 tes, dan build lulus. Browser post-save untuk profil ukuran tetap menunggu sesi QA nonproduction; rute publik sudah dicek pada viewport desktop dan mobile tanpa overflow.

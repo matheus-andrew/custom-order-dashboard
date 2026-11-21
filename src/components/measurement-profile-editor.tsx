@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createMeasurementSetAction } from "@/app/(app)/atelier/actions";
 import { useRefreshSessionResource, useSessionDraft } from "@/components/session-resource-provider";
 import { PendingSubmitButton } from "@/components/pending-submit-button";
+import AppLink from "@/components/app-link";
 import { defaultMeasurementFields } from "@/domain/measurements";
 
 type MeasurementHistoryItem = {
@@ -127,7 +128,7 @@ export function MeasurementProfileEditor({ clientId, clientName, history }: Meas
           <textarea className="textarea" defaultValue={latest?.notes ?? ""} disabled={!isEditing || locked} id="measurementNotes" name="notes" placeholder="-" />
         </div>
         {draft?.error ? <p className="status status-warning" role="alert">{draft.error}</p> : null}
-        {draft?.completed ? <p className="status status-info" role="status">Ukuran tersimpan saat Anda berpindah halaman. <a href={`/clients/${clientId}`}>Muat profil terbaru</a></p> : null}
+        {draft?.completed ? <p className="status status-info" role="status">Ukuran tersimpan saat Anda berpindah halaman. <AppLink href={`/clients/${clientId}`}>Muat profil terbaru</AppLink></p> : null}
         {isEditing ? <div className="form-actions measurement-profile-actions">
           {latest ? <button className="button-secondary" onClick={() => { clearDraft(); formRef.current?.reset(); setIsEditing(false); }} type="button">Batal</button> : null}
           {draft?.duplicate ? <button className="button-secondary" onClick={() => { clearDraft(); router.refresh(); }} type="button">Muat riwayat terbaru</button>
