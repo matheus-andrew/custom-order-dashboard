@@ -23,4 +23,4 @@ Pada branch disposable, navigasi cepat Pengeluaran → Laporan → Pengeluaran m
 
 ## Coverage regresi cache (2026-11-22)
 
-`src/lib/session-resources.test.ts` kini juga memastikan retry yang berhasil mengganti snapshot stale dan menghapus pesan error setelah refresh 503, serta respons dari request lama tidak dapat mengisi kembali cache setelah sesi dicabut. Tujuh tes resource lulus, bersama typecheck dan lint terarah. Ini menguatkan perilaku store; uji browser untuk pergantian sesi, logout/login, refresh gagal, dan retry tetap terbuka.
+`src/lib/session-resources.test.ts` kini juga memastikan retry yang berhasil mengganti snapshot stale dan menghapus pesan error setelah refresh 503, serta respons dari request lama tidak dapat mengisi kembali cache setelah sesi dicabut. Validasi penuh lulus: `npm test` (38 file / 141 tes), `npm run lint`, `npm run typecheck`, dan `npm run build`. Ini menguatkan perilaku store; uji browser untuk pergantian sesi, logout/login, refresh gagal, dan retry tetap terbuka.
